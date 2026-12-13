@@ -39,9 +39,9 @@
 
 ## 待办（首版未决）
 
-- [ ] 选 LICENSE（MIT / Apache-2.0 / GPL）并落盘；`NOTICE.md` 已记录第三方参考来源。
+- [x] LICENSE：选 MIT 并落盘 `LICENSE`；`NOTICE.md` 已记录第三方参考来源。
 - [ ] `test/` 夹具里的示例名（如 `local_bonsai`、`dsh-codegraph-mcp`、示例 commit hash）为自包含虚构输入，如介意可换成中性名，不影响断言逻辑。
-- [x] 初始化 git 仓库：首提交 `4dee66a`，已打 annotated tag `v0.1.0`（package.json version 同步 0.1.0）。
-- [ ] 连接 GitHub 远端并推送 `main` 与 `v0.1.0` 标签。
+- [x] 初始化 git 仓库：首提交 `28d197f`，已打 annotated tag `v0.1.0`（package.json version 同步 0.1.0）。
+- [x] 连接 GitHub 远端 `https://github.com/dereklry/CodeMap-MCP`，已推送 `main` 与 `v0.1.0` 标签。
 
 > 版本锁定：本快照 = tag `v0.1.0`。后续发版从私有仓新 tag 转换后，递增版本号（0.2.0 / 0.3.0…）再打新 tag，不在旧 tag 上移动。

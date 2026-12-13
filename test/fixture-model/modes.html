@@ -1,0 +1,144 @@
+<!doctype html>
+<html>
+<head>
+<style>
+#dot { pointer-events: none }
+body.anchor-mode #dot { pointer-events: auto }
+body.move-mode #dot { pointer-events: none }
+</style>
+</head>
+<body>
+<div id="bands"></div>
+<div id="free"></div>
+<script>
+let MOVE_MODE = false;
+let MOVE_ANCHOR = false;
+let EDIT_MODE = false;
+
+function setMode(next) {
+  MOVE_MODE = next === 'move';
+  MOVE_ANCHOR = next === 'anchor';
+  EDIT_MODE = next === 'edit';
+  document.body.classList.toggle('anchor-mode', MOVE_ANCHOR);
+  document.body.classList.toggle('move-mode', MOVE_MODE);
+}
+
+function bindDrag(el) {
+  el.addEventListener('pointerdown', (ev) => {
+    if (!MOVE_MODE || MOVE_ANCHOR) return; // 锚点态优先：方块拖动不接管
+    dragCard();
+  });
+}
+
+// 仲裁样本：锚点层先接管并截断冒泡；卡片拖动让位给 MOVE_ANCHOR
+function bindAnchorDrag(dot) {
+  dot.addEventListener('pointerdown', (ev) => {
+    const hit = ev.target.closest('.anchor-dot');
+    if (!hit || !MOVE_ANCHOR) return;
+    ev.stopPropagation();
+    dragAnchor();
+  });
+}
+function dragAnchor() {}
+
+// 守卫-使用样本：guard 保护后面的 use；负例是 guard 后不再用
+function guardUse(raw) {
+  const xs = buildList(raw);   // 来自调用：这类空集合检查才报
+  if (!xs.length) return;
+  return xs.map((x) => x);
+}
+function buildList(raw) {
+  return raw ? [raw] : [];
+}
+function guardNoUse(xs) {
+  if (!xs.length) return;
+  return 1;
+}
+
+// 排序-消费样本：sortSlice 正例；sortOnly / sliceOnly 负例
+function sortSlice(xs) {
+  return [...xs].sort((a, b) => a - b).slice(0, 2);
+}
+function sortOnly(xs) {
+  return [...xs].sort((a, b) => a - b);
+}
+function sliceOnly(xs) {
+  return xs.slice(0, 2);
+}
+function renderList(xs) {
+  return [...xs].sort((a, b) => a - b).slice(0, 2);   // 展示排序：M05 不报
+}
+
+// 缓存-失效样本：readCached 双字段；readMtimeOnly 缺 size
+const cache = new Map();
+function readCached(key, st) {
+  const hit = cache.get(key);
+  if (hit && hit.mtime === st.mtimeMs && hit.size === st.size) return hit.lines;
+  const lines = loadLines();
+  cache.set(key, { mtime: st.mtimeMs, size: st.size, lines });
+  return lines;
+}
+function readMtimeOnly(key, st) {
+  const hit = cache.get(key);
+  if (hit && hit.mtime === st.mtimeMs) return hit.lines;
+  const lines = loadLines();
+  cache.set(key, { mtime: st.mtimeMs, size: st.size, lines });
+  return lines;
+}
+function loadLines() { return []; }
+
+// 字符串键协议样本：storageKey 读写同键；badKey 只有写
+function storageKey() { return 'codemap:fixture:'; }
+function readKey() { return localStorage.getItem(storageKey()); }
+function writeKey(v) { localStorage.setItem(storageKey(), v); }
+function badKey() { return 'codemap:fixture:bad'; }
+function writeBad(v) { localStorage.setItem(badKey(), v); }
+
+// disposer 生命周期样本：push 正 / 裸调用负 / assign + cleanup
+function installGood(ctx) {
+  const disposers = [];
+  disposers.push(ctx.on('session/event', () => {}));
+  return disposers;
+}
+function installBad(ctx) {
+  ctx.on('session/event', () => {});
+  return [];
+}
+function installAssigned(ctx) {
+  const dispose = ctx.on('tools/result', () => {});
+  dispose();
+}
+
+function onClick() {
+  if (!MOVE_MODE) selectCard();
+}
+
+// 残影样本：搬卡必须只从源层取、搬前清目标层、源层空早退
+function freezeLayout() {
+  const bands = document.querySelector('#bands');
+  const free = document.querySelector('#free');
+  const bandsCards = [...bands.querySelectorAll('.card')];
+  if (!bandsCards.length) return;
+  free.innerHTML = '';
+  for (const el of bandsCards) {
+    const eid = el.dataset.eid;
+    free.appendChild(el);
+  }
+}
+
+// 双写/镜像样本：POS（内存） + style.transform（DOM） + localStorage（持久）
+const POS = {};
+function onMove(nx, ny, el, eid) {
+  POS[eid] = { x: nx, y: ny };
+  el.style.transform = `translate(${nx}px, ${ny}px)`;
+  savePos();
+}
+function savePos() {
+  localStorage.setItem('pos', JSON.stringify({ ...POS }));
+}
+
+function dragCard() {}
+function selectCard() {}
+</script>
+</body>
+</html>

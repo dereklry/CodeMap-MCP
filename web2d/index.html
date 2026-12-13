@@ -1,0 +1,1421 @@
+<!doctype html>
+<!-- codemap-shell v1 · models:auto · framework:161066a -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CodeMap · 模块层</title>
+<style>
+  /* 排版参考：Archify（MIT，tt-a1i / Cocoon-AI）的架构图样式——
+     等宽圆角卡片、按层分带、细灰曲线＋连线标签、点阵画布、左下角图例计数。
+     本项目只参考布局与视觉样式，数据仍来自本地 SQLite 抽取。 */
+  :root{
+    --bg:#f5f6f8; --panel:#fff; --line:#e4e7ec; --ink:#111827; --muted:#6b7280;
+    --canvas:#fbfaf7; --grid:#e3e0d8; --stage-border:#d8bd92;
+    --c-entry:#3b82f6; --c-interface:#0d9488; --c-core:#059669;
+    --c-store:#7c3aed; --c-tool:#d97706; --c-test:#6b7280;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 "Segoe UI",system-ui,-apple-system,"Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink)}
+  header{display:flex;gap:12px;align-items:center;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10;flex-wrap:wrap}
+  .title{font-weight:650;letter-spacing:.2px;display:flex;align-items:center;gap:8px}
+  .title .dot{width:9px;height:9px;border-radius:50%;background:#0d9488;box-shadow:0 0 0 3px rgba(13,148,136,.15)}
+  .subtitle{font-size:12px;color:var(--muted);font-weight:400}
+  .badge{font-size:12px;padding:2px 8px;border-radius:999px;background:#eef2ff;color:#3b55b5;border:1px solid #dde4ff}
+  .badge.gray{background:#f3f4f6;color:#4b5563;border-color:#e5e7eb}
+  #q{flex:1;min-width:180px;max-width:320px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+  button{cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 10px}
+  button:hover{border-color:#cbd5e1;background:#fafafa}
+  button.on{background:#0d9488;color:#fff;border-color:#0d9488}
+  button.on:hover{background:#0f766e;border-color:#0f766e}
+  .chk{font-size:12px;color:#4b5563;display:flex;gap:4px;align-items:center}
+  main{height:calc(100vh - 100px)}
+  #canvas{position:relative;overflow:auto;padding:18px 18px 26px;height:100%}
+  #free{position:absolute;inset:0;pointer-events:none}
+  #free .card{pointer-events:auto}
+  .card{cursor:pointer}
+  .card.dragging{cursor:grabbing;z-index:30;box-shadow:0 14px 30px -14px rgba(16,24,40,.5);opacity:.97}
+  body.move-mode .card{cursor:grab}
+  .card.drag-active{outline:1px dashed color-mix(in srgb, var(--c) 55%, #9aa4b2);outline-offset:3px}
+  #free .card{position:absolute;left:0;top:0;will-change:transform}
+  .popover{position:fixed;z-index:60;width:400px;max-height:min(72vh,640px);overflow:auto;background:#fff;border:1px solid #d7dce5;
+    border-radius:12px;box-shadow:0 18px 40px -18px rgba(16,24,40,.45);padding:12px 14px}
+  .popover .close{position:absolute;right:8px;top:6px;border:0;background:transparent;font-size:16px;color:#94a3b8;padding:2px 6px}
+  .popover .close:hover{color:#334155;background:#f1f5f9;border-radius:6px}
+  .popover h2{font-size:13px;margin:0 0 8px;color:var(--muted);font-weight:600;letter-spacing:.3px;padding-right:20px}
+  .stage{position:relative;min-height:calc(100% - 10px);border:1px dashed var(--stage-border);border-radius:16px;background:var(--canvas);padding:34px 22px 46px;
+    background-image:radial-gradient(var(--grid) 1px, transparent 1px);background-size:16px 16px}
+  .stage-label{position:absolute;top:10px;left:18px;font-size:12px;color:#b0743a;letter-spacing:.2px}
+  #edges{position:absolute;inset:0;width:100%;height:100%;pointer-events:auto}
+  #handles{position:absolute;inset:0;pointer-events:none}
+  #handles .anchor-dot{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#fff;border:1px solid #9aa4b2;box-sizing:border-box;pointer-events:none;cursor:grab;box-shadow:0 1px 2px rgba(16,24,40,.18);opacity:0;transition:opacity .12s}
+  body.anchor-mode #handles .anchor-dot{opacity:1;pointer-events:auto;width:16px;height:16px;margin:-8px 0 0 -8px;border:2px solid #0d9488;box-shadow:0 2px 6px rgba(13,148,136,.35)}
+  .edge-hit{pointer-events:stroke;cursor:pointer}
+  #bands{position:relative;display:flex;flex-direction:column;gap:30px}
+  .band{display:block}
+  .ext-band{border:1px dashed #c3cad6;border-radius:12px;padding:8px 10px 12px;background:#fcfcfe;margin-bottom:2px}
+  .ext-band .band-label{color:#8b93a1}
+  .req-band{border:1px dashed #d8bd92;border-radius:12px;padding:8px 10px 12px;background:#fffdf8;margin-bottom:2px}
+  .card.req{min-height:88px}
+  .card.req.done{border-color:#059669;background:#f7fdfa}
+  .card.req.partial{border-color:#d97706;background:#fffdf6}
+  .card.req.missing{border-color:#dc2626;background:#fff6f6}
+  .status{font-size:10.5px;padding:1px 7px;border-radius:999px;white-space:nowrap}
+  .status.done{background:#ecfdf5;color:#047857}
+  .status.partial{background:#fffbeb;color:#b45309}
+  .status.missing{background:#fef2f2;color:#b91c1c}
+  .band-label{font-size:11px;color:#8a8f98;letter-spacing:.6px;margin:0 0 6px 4px}
+  .band-cards{display:flex;flex-wrap:wrap;gap:12px}
+  .band-cards .card{flex:1 1 190px;max-width:220px}
+  .card{width:220px;min-height:96px;background:#fff;border:1px solid color-mix(in srgb, var(--c) 32%, #e5e7eb);
+    border-radius:11px;padding:8px 10px 8px;box-shadow:0 1px 2px rgba(16,24,40,.05),0 6px 14px -12px rgba(16,24,40,.25);
+    display:flex;flex-direction:column;cursor:pointer;transition:box-shadow .15s,border-color .15s}
+  .card.ext{border-style:dashed;border-color:#c3cad6;background:#fcfcfe}
+  .card.muted{opacity:.42;filter:grayscale(.65)}
+  .card.hidden-el{opacity:.3;border-style:dashed}
+  .card.hidden-el:hover{opacity:.7}
+  .card.ext .subname{margin-left:0}
+  .icon{flex:none;width:24px;height:24px;border-radius:7px;display:flex;align-items:center;justify-content:center;
+    background:color-mix(in srgb, var(--c) 14%, #fff);color:var(--c);margin-top:0}
+  .card:hover{box-shadow:0 2px 4px rgba(16,24,40,.06),0 10px 20px -14px rgba(16,24,40,.35)}
+  .card.active{outline:2px solid color-mix(in srgb, var(--c) 70%, #111);outline-offset:1px}
+  /* 搜 E-号命中后闪一下：先看见"在哪儿"，再看信息（不改变位置，只提示） */
+  .card.focus-flash{animation:focusCard 2.6s ease-out}
+  .sym.focus-flash{animation:focusSym 2.6s ease-out}
+  @keyframes focusCard{0%{box-shadow:0 0 0 3px #0d9488}25%{box-shadow:0 0 0 9px #0d948855}100%{box-shadow:0 0 0 0 #0d948800}}
+  @keyframes focusSym{0%,40%{outline:2px solid #0d9488;outline-offset:1px}100%{outline:2px solid transparent}}
+  .head{display:flex;align-items:flex-start;gap:7px;margin-bottom:1px}
+  .head h3{margin:0;font-size:13.5px;font-weight:600;line-height:1.3;flex:1}
+  .right{display:flex;gap:5px;align-items:center}
+  .eid{font:11.5px ui-monospace,Consolas,monospace;color:#6b7280;background:#f3f4f6;border-radius:6px;padding:1px 6px;cursor:copy}
+  .toggle{width:22px;height:22px;padding:0;border-radius:6px;font:600 13px/1 ui-monospace,Consolas,monospace;color:#475569}
+  .subname{font:11px ui-monospace,Consolas,monospace;color:#6b7280;margin:0 0 5px 31px}
+  .role{font-size:11.5px;color:#4b5563;line-height:1.45;margin:2px 0 6px 31px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .iface{display:flex;gap:5px;align-items:center;font-size:11px;color:#475569;margin-left:31px;margin-top:auto;flex-wrap:wrap}
+  .port{display:inline-flex;gap:3px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:1px 7px;background:#fafbfc;white-space:nowrap}
+  .port b{color:#111827}
+  .dots{display:inline-flex;gap:3px;align-items:center;flex-wrap:wrap;max-width:110px}
+  .dotmini{width:5px;height:5px;border-radius:50%;display:inline-block;opacity:.85}
+  .more{font-size:10.5px;color:var(--muted)}
+  .syms{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;padding-top:8px;border-top:1px dashed #eef0f3}
+  .sym{font-size:11.5px;border:1px solid var(--line);border-radius:999px;padding:1px 7px;cursor:pointer;background:#fbfcfd;display:inline-flex;gap:5px;align-items:center}
+  .sym:hover{border-color:#c7d2fe}
+  .sym .dot{width:6px;height:6px;border-radius:50%;display:inline-block}
+  .k-function .dot{background:#2f9e6f} .k-class .dot{background:#b0743a}
+  .k-interface .dot{background:#7b61c9} .k-const .dot{background:#6b7280}
+  .k-type .dot{background:#c084fc} .k-enum .dot{background:#ef4444}
+  aside{background:var(--panel);border-left:1px solid var(--line);overflow:auto;padding:14px}
+  aside h2{font-size:13px;margin:0 0 8px;color:var(--muted);font-weight:600;letter-spacing:.3px}
+  .idbox{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .idbox .big{font:600 20px ui-monospace,Consolas,monospace}
+  .kv{display:grid;grid-template-columns:88px 1fr;gap:4px 8px;font-size:13px;margin:8px 0}
+  .kv .k{color:var(--muted)}
+  .field{border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0}
+  .field .fh{display:flex;gap:6px;align-items:center;margin-bottom:4px;font:600 12px ui-monospace,Consolas,monospace}
+  .tag{font-size:11px;padding:1px 6px;border-radius:999px;background:#f3f4f6;color:#4b5563}
+  .tag.ai{background:#eef2ff;color:#3b55b5}.tag.human{background:#ecfdf5;color:#047857}
+  .val{font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all;max-height:180px;overflow:auto;color:#111827}
+  .rel{font-size:12px;margin:2px 0;cursor:pointer;color:#1f4fd1}
+  .dotmark{display:inline-block;width:6px;height:6px;border-radius:50%;background:#94a3b8;margin-right:6px;vertical-align:middle}
+  .hint{font-size:12px;color:var(--muted)}
+  .legend{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted);padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .lg{display:inline-flex;gap:5px;align-items:center}
+  .sw{width:10px;height:8px;border-radius:2px;border:1px solid rgba(0,0,0,.08)}
+  footer{padding:8px 14px;border-top:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--muted);display:flex;gap:14px}
+  /* 编辑态 */
+  #editBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:#374151;padding:8px 16px;background:#f0fdfa;border-bottom:1px solid #99f6e4}
+  #editBar[hidden]{display:none}
+  #editBar .status{color:#0f766e;font-weight:600}
+  .mini{font-size:11px;padding:1px 7px;border-radius:6px;border:1px solid var(--line);background:#fff;cursor:pointer}
+  .mini:hover{border-color:#0d9488;color:#0d9488}
+  .card.link-src{outline:2px solid #0d9488;outline-offset:2px}
+  .gbadge{font-size:10px;padding:1px 6px;border-radius:999px;background:#f3e8ff;color:#7c3aed;border:1px solid #ddd0f5;cursor:pointer;white-space:nowrap}
+  .gbadge:hover{background:#e9d5ff}
+  .card.sel{outline:2px solid #7c3aed;outline-offset:2px;box-shadow:0 0 0 3px rgba(124,58,237,.15)}
+  body.edit-mode .card{cursor:copy}
+  .form{position:fixed;right:16px;bottom:16px;z-index:70;width:300px;background:#fff;border:1px solid #d7dce5;border-radius:12px;
+    box-shadow:0 18px 40px -18px rgba(16,24,40,.45);padding:12px 14px}
+  .form[hidden]{display:none}
+  .form h3{margin:0 0 8px;font-size:13px}
+  .form label{display:block;font-size:11px;color:var(--muted);margin:6px 0 2px}
+  .form input,.form select{width:100%;padding:5px 8px;border:1px solid var(--line);border-radius:7px;font-size:13px;background:#fff}
+  .form .row{display:flex;gap:8px;margin-top:10px}
+  .form .row button{flex:1}
+  .form button.primary{background:#0d9488;color:#fff;border-color:#0d9488}
+  .field .fh .field-edit{margin-left:auto}
+  @media(max-width:900px){main{grid-template-columns:1fr}aside{position:fixed;right:0;top:100px;bottom:0;width:min(92vw,380px);box-shadow:-8px 0 24px rgba(0,0,0,.08)}}
+</style>
+</head>
+<body>
+<header>
+  <div class="title"><span class="dot"></span>CodeMap · 模块层 <span class="subtitle">（元素平台：人看 2D · AI 走 MCP · 同一个 E-号）</span></div>
+  <span class="badge" id="projBadge">项目：—</span>
+  <span class="badge gray" id="statBadge">—</span>
+  <input id="q" placeholder="搜模块 / 符号 / E-号…（如 store、E-75）" />
+  <label class="chk"><input type="checkbox" id="showTest" /> 显示测试</label>
+  <label class="chk"><input type="checkbox" id="showSyms" /> 显示符号</label>
+  <button id="lineToggle" title="切换连线样式：折线 → 直线 → 曲线">线：折线</button>
+  <button id="moveToggle" title="开关移动方块：开＝拖动方块，关＝点击看信息">移动方块</button>
+  <button id="anchorToggle" title="开关移动锚点：开＝显示并拖动连线端点，关＝隐藏">移动锚点</button>
+  <button id="editToggle" title="开关编辑：新建元素、点两个方块连线、改字段">编辑</button>
+  <button id="resetLayout" title="清除拖动位置，回到自动排版">重置位置</button>
+  <button id="refresh">刷新</button>
+</header>
+<div class="legend" id="legend"></div>
+<div id="editBar" hidden>
+  <button class="mini" id="newBtn">＋ 新建元素</button>
+  <button class="mini tool on" id="toolConnect" data-tool="connect">🔗 连线</button>
+  <button class="mini tool" id="toolMerge" data-tool="merge">⊕ 合并(新父)</button>
+  <button class="mini tool" id="toolWrap" data-tool="wrap">◱ 包住(设父)</button>
+  <span class="status" id="linkStatus"></span>
+  <div id="mergeBox" hidden style="display:flex;gap:6px;align-items:center">
+    <input id="mergeName" class="mini" placeholder="父元素名字（如 人）" style="width:160px" />
+    <button class="mini" id="mergeGo">合并</button>
+    <button class="mini" id="mergeCancel">取消</button>
+  </div>
+  <button class="mini" id="cancelLink" hidden>取消连线</button>
+</div>
+<main>
+  <section id="canvas">
+    <div class="stage" id="stage">
+      <div class="stage-label" id="stageLabel">dsh-CodeMap-MCP · 独立进程 · 本地 SQLite</div>
+      <svg id="edges"></svg>
+      <div id="bands"></div>
+      <div id="handles"></div>
+      <div id="free"></div>
+    </div>
+  </section>
+  <div id="popover" class="popover" hidden></div>
+  <div id="createForm" class="form" hidden>
+    <h3>新建元素</h3>
+    <label>类型</label>
+    <select id="cfType">
+      <option value="concept">concept 概念</option>
+      <option value="code_module">code_module 模块</option>
+      <option value="api">api 接口</option>
+      <option value="db_table">db_table 数据表</option>
+      <option value="algorithm">algorithm 算法</option>
+      <option value="plugin">plugin 插件</option>
+      <option value="doc">doc 文档</option>
+      <option value="skill">skill 技能</option>
+      <option value="mcp_server">mcp_server</option>
+      <option value="agent">agent 智能体</option>
+      <option value="view">view 视角</option>
+    </select>
+    <label>名字（代码名，必填）</label><input id="cfName" placeholder="如 经验注入雷达 / src/foo" />
+    <label>中文名（可选）</label><input id="cfLabel" placeholder="如 注入雷达" />
+    <label>层（可选：入口/接口/核心/存储/工具/测试/设计/外部）</label><input id="cfLayer" placeholder="如 核心" />
+    <label>一句话职责（可选）</label><input id="cfRole" placeholder="它做什么" />
+    <div class="row"><button id="cfCancel">取消</button><button class="primary" id="cfCreate">创建</button></div>
+  </div>
+  <div id="linkForm" class="form" hidden>
+    <h3>连线</h3>
+    <div class="hint" id="lfEnds"></div>
+    <label>关系 kind</label>
+    <select id="lfKind">
+      <option value="implements">implements（设计→实现）</option>
+      <option value="invokes">invokes（调用）</option>
+      <option value="references">references（引用）</option>
+      <option value="serves">serves（服务于）</option>
+      <option value="injects">injects（注入）</option>
+      <option value="guards">guards（守护）</option>
+      <option value="stores">stores（存储）</option>
+      <option value="documents">documents（文档说明）</option>
+      <option value="depends_on">depends_on（依赖）</option>
+      <option value="calls">calls（调用）</option>
+      <option value="contains">contains（包含）</option>
+    </select>
+    <label>短标签（显示在线上，可选）</label><input id="lfLabel" placeholder="如 调用 / 注入" />
+    <label>作用描述（可选）</label><input id="lfNote" placeholder="这条线代表什么" />
+    <div class="row"><button id="lfCancel">取消</button><button class="primary" id="lfGo">连</button></div>
+  </div>
+</main>
+<footer>
+  <span id="footStat">—</span>
+  <span>数据：本地 SQLite · 只读</span>
+  <span>排版参考 Archify（MIT）</span>
+</footer>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let GRAPH = null;
+let suppressClick = false;
+const LAYERS = [
+  { key: '入口', color: '#3b82f6' },
+  { key: '接口', color: '#0d9488' },
+  { key: '核心', color: '#059669' },
+  { key: '存储', color: '#7c3aed' },
+  { key: '工具', color: '#d97706' },
+  { key: '测试', color: '#6b7280' },
+];
+const layerColor = (k) => (LAYERS.find(l => l.key === k)?.color) || '#4a90d9';
+
+async function getJSON(url){ const r = await fetch(url); if(!r.ok) throw new Error(await r.text()); return r.json(); }
+const kindColor = (k) => ({function:'#2f9e6f',class:'#b0743a',interface:'#7b61c9',const:'#6b7280',type:'#c084fc',enum:'#ef4444'})[k] || '#6b7280';
+function kindClass(k){ return 'k-' + (k || 'const'); }
+
+async function load(){
+  const params = new URLSearchParams(location.search);
+  const project = params.get('project') || undefined;
+  const [ov, g] = await Promise.all([
+    getJSON('/api/overview'),
+    getJSON('/api/graph' + (project ? '?project=' + encodeURIComponent(project) : '')),
+  ]);
+  // @ctl M10 E-9629 写GRAPH · codemap shell why E-9629 @ctl-end
+  GRAPH = g;
+  $('#projBadge').textContent = '项目：' + (g.project ? (g.project.labelZh || g.project.name) + ' · E-' + g.project.eid : '未找到项目元素');
+  $('#stageLabel').textContent = (g.project ? (g.project.labelZh || g.project.name) : '项目') + ' · 独立进程 · 本地 SQLite · ' + g.counts.modules + ' 模块';
+  $('#statBadge').textContent = `模块 ${g.counts.modules} · 符号 ${g.counts.symbols} · imports ${g.counts.imports}`;
+  $('#footStat').textContent = `元素 ${ov.totals.elements} · 字段 ${ov.totals.fields} · 边 auto ${ov.edges.auto} / manual ${ov.edges.manual}`;
+  const lineParam = params.get('line');
+  if (lineParam && LINE_MODES.includes(lineParam)) LINE_MODE = lineParam;
+  updateLineBtn();
+  renderLegend();
+  render();
+  const openEid = params.get('eid');
+  if (openEid) setTimeout(() => {
+    const h = findInGraph(Number(openEid));
+    if (h) { $('#q').value = 'E-' + openEid; render(); }   // 深链也走定位：滚过去闪一下
+    select(Number(openEid));
+  }, 60);
+  if (params.get('anchor')) setTimeout(() => $('#anchorToggle').click(), 200);
+  if (params.get('edit')) setTimeout(() => $('#editToggle').click(), 200);
+  if (params.get('new')) setTimeout(() => { $('#editToggle').click(); $('#newBtn').click(); }, 220);
+  if (params.get('probe') === '2') {
+    setTimeout(() => { if (!MOVE_ANCHOR) $('#anchorToggle').click(); }, 300);
+    setTimeout(() => {
+      const dot = document.querySelector('.anchor-dot');
+      if (!dot) return;
+      const r = dot.getBoundingClientRect();
+      const x = r.left + 5, y = r.top + 5;
+      dot.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: x, clientY: y, pointerId: 1 }));
+      document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x + 45, clientY: y, pointerId: 1 }));
+      document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
+      // @ctl M15 E-9630 键读 · codemap shell why E-9630 @ctl-end
+      const stored = JSON.parse(localStorage.getItem(anchorKey()) || '{}');
+      document.body.dataset.probe = JSON.stringify({ dots: document.querySelectorAll('.anchor-dot').length, storedKeys: Object.keys(stored).length, anchorMode: MOVE_ANCHOR });
+    }, 520);
+  }
+  if (params.get('probe') === '7') {
+    setTimeout(() => { if (!MOVE_MODE) $('#moveToggle').click(); }, 300);
+    setTimeout(() => {
+      const total = document.querySelectorAll('.card').length;
+      const inFree = document.querySelectorAll('#free .card').length;
+      document.body.dataset.probe = JSON.stringify({ total, inFree, moveMode: MOVE_MODE, free: FREE });
+    }, 600);
+  }
+  if (params.get('probe') === '6') {
+    setTimeout(() => { EXPANDED_GROUPS.add(214); render(); }, 300);
+    setTimeout(() => {
+      const rect = (eid) => { const e = document.querySelector(`.card[data-eid="${eid}"]`); if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width)]; };
+      document.body.dataset.probe = JSON.stringify({ c173: rect(173), c180: rect(180), c214: rect(214) });
+    }, 700);
+  }
+  if (params.get('probe') === '5') {
+    setTimeout(() => { if (!MOVE_ANCHOR) $('#anchorToggle').click(); }, 300);
+    setTimeout(() => {
+      const dot = document.querySelector('.anchor-dot[data-end="s"]'); if (!dot) return;
+      const key = dot.dataset.key; const e = EDGE_BY_KEY.get(key); const rect = LAST_RECTS.get(e.src);
+      const stage = $('#stage').getBoundingClientRect();
+      const before = (ANCHOR[key + ':s'] && ANCHOR[key + ':s'].side) || e.as1;
+      const cx = stage.left + rect.left + 2, cy = stage.top + rect.top + rect.h / 2;
+      dot.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: cx, clientY: cy, pointerId: 9 }));
+      document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: cx, clientY: cy, pointerId: 9 }));
+      document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 9 }));
+      document.body.dataset.probe = JSON.stringify({ key, before, after: ANCHOR[key + ':s'] && ANCHOR[key + ':s'].side });
+    }, 520);
+  }
+  // 注：本探针只覆盖“刚加载就直接拖”，这条路 #free 为空、不会产生重复节点，故 dupes 恒为 1，
+  //     容易误判成“没有重复”。重复节点的真正复现序列＝“先进移动态 → 触发一次 render() → 再拖”。
+  //     （详见 freezeLayout 上方「残影事故注释」）
+  if (params.get('probe') === '4') {
+    setTimeout(() => {
+      if (!MOVE_MODE) $('#moveToggle').click();
+      const cards = [...document.querySelectorAll('.card')];
+      const el = cards[0]; const eid = el.dataset.eid;
+      const r0 = el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: r0.left + 20, clientY: r0.top + 10, pointerId: 7 }));
+      el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r0.left + 120, clientY: r0.top + 70, pointerId: 7 }));
+      el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7 }));
+      const dupes = document.querySelectorAll(`.card[data-eid="${eid}"]`).length;
+      const inBands = document.querySelectorAll(`#bands .card[data-eid="${eid}"]`).length;
+      const inFree = document.querySelectorAll(`#free .card[data-eid="${eid}"]`).length;
+      document.body.dataset.probe = JSON.stringify({ eid, dupes, inBands, inFree, totalCards: document.querySelectorAll('.card').length });
+    }, 400);
+  }
+  // ===== ?probe=8：残影回归自检（只读）=====
+  // 复现"残影"的真实序列：进移动态（冻结）→ 冻结态下再 render()（旧卡仍在#free、新卡进#bands）
+  // → 再拖一张 → 数"每个 E-号在 #free 里有多少个节点"。有 >1 的就是残影双胞胎。
+  // 旧版 freezeLayout（querySelectorAll('.card') 全捞再全 append）会在此报 duplicates 非空。
+  if (params.get('probe') === '8') {
+    setTimeout(() => { if (!MOVE_MODE) $('#moveToggle').click(); }, 300);   // ① 进移动态（冻结）
+    setTimeout(() => { render(); freezeLayout(POS); }, 500);                 // ② 冻结态下 render 后再显式冻结（关键，不依赖 rAF 时序）
+    setTimeout(() => {                                                       // ③ 再拖一张
+      const all = [...document.querySelectorAll('.card')];
+      if (!all.length) { document.body.dataset.probe = JSON.stringify({ error: 'no cards' }); return; }
+      const el = all.find(c => Number(c.dataset.eid) === 176) || all[0];
+      const eid = el.dataset.eid;
+      const r0 = el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: r0.left + 20, clientY: r0.top + 10, pointerId: 8 }));
+      el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r0.left + 100, clientY: r0.top + 60, pointerId: 8 }));
+      el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 8 }));
+      const counts = new Map();
+      for (const c of document.querySelectorAll('#free .card')) { const k = c.dataset.eid; counts.set(k, (counts.get(k) || 0) + 1); }
+      const duplicates = [...counts.entries()].filter(([, n]) => n > 1).map(([k, n]) => `E-${k}x${n}`);
+      document.body.dataset.probe = JSON.stringify({
+        totalCards: document.querySelectorAll('.card').length,
+        freeCards: document.querySelectorAll('#free .card').length,
+        bandsCards: document.querySelectorAll('#bands .card').length,
+        uniqueFreeEids: counts.size,
+        duplicates,
+        ok: duplicates.length === 0,
+      });
+    }, 750);
+  }
+  // ===== ?probe=9：展开状态 + 子卡位置持久化往返自检（只读性质，仅写本机 localStorage）=====
+  if (params.get('probe') === '9') {
+    setTimeout(() => {
+      EXPANDED_GROUPS.add(214); saveExpanded();
+      POS[173] = { x: 300, y: 411 }; savePos();
+      const exp = [...readExpanded()];
+      const p = readPos()[173];
+      document.body.dataset.probe = JSON.stringify({
+        expandedRoundTrip: exp.includes(214),
+        pos173RoundTrip: !!(p && p.x === 300 && p.y === 411),
+        // @ctl M15 E-9638 键读 · codemap shell why E-9638 @ctl-end
+        rawExpanded: localStorage.getItem(expandedKey()),
+      });
+    }, 400);
+  }
+  if (params.get('probe') === '3') {
+    setTimeout(() => {
+      if (!EDIT_MODE) $('#editToggle').click();
+      const cards = [...document.querySelectorAll('.card')];
+      if (cards.length < 2) { document.body.dataset.probe = JSON.stringify({ err: 'not enough cards' }); return; }
+      cards[0].click(); cards[1].click();
+      const lf = $('#linkForm');
+      document.body.dataset.probe = JSON.stringify({ editMode: EDIT_MODE, linkVisible: !lf.hidden, ends: $('#lfEnds').textContent, kindOpts: $('#lfKind').options.length });
+    }, 400);
+  }
+  if (params.get('probe') === '1') {
+    setTimeout(() => { if (!MOVE_ANCHOR && params.get('probe') !== '2') $('#anchorToggle').click(); }, 300);
+    setTimeout(() => {
+      const out = {};
+      const dot = document.querySelector('.anchor-dot');
+      if (dot) {
+        const r = dot.getBoundingClientRect();
+        const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        out.dot = el ? (el.tagName + '.' + (typeof el.className === 'string' ? el.className : el.className.baseVal || '')) : 'none';
+        out.dotRect = [Math.round(r.left), Math.round(r.top)];
+      }
+      const hit = document.querySelector('.edge-hit');
+      if (hit) {
+        const p = hit.getPointAtLength(hit.getTotalLength() / 2);
+        const m = hit.getScreenCTM();
+        const pt = new DOMPoint(p.x, p.y).matrixTransform(m);
+        const el = document.elementFromPoint(pt.x, pt.y);
+        out.edge = el ? (el.tagName + '.' + (typeof el.className === 'string' ? el.className : el.className.baseVal || '')) : 'none';
+        out.pt = [Math.round(pt.x), Math.round(pt.y)];
+        hit.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const pop = document.querySelector('#popover');
+        out.popHidden = pop ? pop.hidden : null;
+        out.popText = pop ? (pop.textContent || '').slice(0, 40) : '';
+      }
+      document.body.dataset.probe = JSON.stringify(out);
+    }, 400);
+  }
+  if (params.get('diag')) {
+    setTimeout(() => {
+      const c = document.querySelector('.card');
+      if (!c) return;
+      const r = c.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      document.body.dataset.hit = hit && hit.closest('.card') ? 'card' : (hit && (hit.id || hit.className)) || 'none';
+    }, 120);
+  }
+  if (params.get('move')) setTimeout(() => $('#moveToggle').click(), 160);
+}
+
+function renderLegend(){
+  const counts = {};
+  for (const m of GRAPH.modules) if (m.layer) counts[m.layer] = (counts[m.layer] || 0) + 1;
+  const items = LAYERS.filter(l => counts[l.key]).map(l =>
+    `<span class="lg"><span class="sw" style="background:${l.color}22;border-color:${l.color}"></span>${l.key} <b>${counts[l.key]}</b></span>`);
+  items.push(`<span class="lg">→ 连线＝imports（auto，共 ${GRAPH.counts.imports} 条）</span>`);
+  if (GRAPH.requirements && GRAPH.requirements.length) {
+    const st = { done: 0, partial: 0, missing: 0 };
+    for (const r of GRAPH.requirements) st[r.status] = (st[r.status] || 0) + 1;
+    items.push(`<span class="lg"><span class="sw" style="background:#05966922;border-color:#059669"></span>已实现 <b>${st.done}</b></span>`);
+    items.push(`<span class="lg"><span class="sw" style="background:#d9770622;border-color:#d97706"></span>部分 <b>${st.partial}</b></span>`);
+    items.push(`<span class="lg"><span class="sw" style="background:#dc262622;border-color:#dc2626"></span>未实现 <b>${st.missing}</b></span>`);
+  }
+  if (GRAPH.capabilities && GRAPH.capabilities.length) {
+    const st = { done: 0, partial: 0, missing: 0 };
+    const real = GRAPH.capabilities.filter((c) => !c.isGroup);
+    for (const c of real) st[c.status] = (st[c.status] || 0) + 1;
+    items.push(`<span class="lg">AI 支撑 <b>${real.length}</b>（绿 ${st.done}/黄 ${st.partial}/红 ${st.missing}）</span>`);
+  }
+  items.push('<span>点任意卡片 → 弹 E-号 / 字段 / 证据</span>');
+  const allNodes = [...(GRAPH.modules || []), ...(GRAPH.external || []), ...(GRAPH.requirements || []), ...(GRAPH.capabilities || [])];
+  const hiddenN = allNodes.filter((x) => x.attention === 'hidden').length;
+  if (hiddenN) items.push(`<span class="lg" id="hiddenChip" style="cursor:pointer;color:#0d9488">▨ 已隐藏 <b>${hiddenN}</b>（点${SHOW_HIDDEN ? '收起' : '显示'}）</span>`);
+  const allEdges = [...(GRAPH.imports || []), ...(GRAPH.manualEdges || [])];
+  const hiddenLines = allEdges.filter((x) => LINEVIS['L' + x.id] === 'hidden').length;
+  if (hiddenLines) items.push(`<span class="lg" id="hiddenLineChip" style="cursor:pointer;color:#0d9488">▨ 隐藏线 <b>${hiddenLines}</b>（点${SHOW_HIDDEN_LINES ? '收起' : '显示'}）</span>`);
+  $('#legend').innerHTML = items.join('');
+  const hc = $('#hiddenChip');
+  if (hc) hc.onclick = () => { SHOW_HIDDEN = !SHOW_HIDDEN; render(); renderLegend(); };
+  const hlc = $('#hiddenLineChip');
+  if (hlc) hlc.onclick = () => { SHOW_HIDDEN_LINES = !SHOW_HIDDEN_LINES; drawEdges(); renderLegend(); };
+}
+
+/** 搜"E-号"：E-75 / e-75 / 75 都认（纯数字才算；模块名/符号名照旧走名字搜索） */
+function parseEid(s){
+  const m = /^(?:e-?)?(\d+)$/i.exec(String(s || '').trim());
+  return m ? Number(m[1]) : null;
+}
+/** E-号落在图里的哪一堆：模块 / 符号（带所属模块）/ 需求 / 能力 / 外部 / 流程 */
+function findInGraph(eid){
+  if (eid == null || !GRAPH) return null;
+  const m = (GRAPH.modules || []).find(x => x.eid === eid);
+  if (m) return { kind: 'module', mod: m };
+  const s = (GRAPH.symbols || []).find(x => x.eid === eid);
+  if (s) return { kind: 'symbol', sym: s, mod: (GRAPH.modules || []).find(x => x.eid === s.moduleEid) || null };
+  const r = (GRAPH.requirements || []).find(x => x.eid === eid);
+  if (r) return { kind: 'requirement', any: r };
+  const c = (GRAPH.capabilities || []).find(x => x.eid === eid);
+  if (c) return { kind: 'capability', any: c };
+  const e = (GRAPH.external || []).find(x => x.eid === eid);
+  if (e) return { kind: 'external', any: e };
+  const f = (GRAPH.flowNodes || []).find(x => x.eid === eid);
+  if (f) return { kind: 'flow', any: f };
+  return null;
+}
+/** 滚到卡片并闪一下（符号→闪它所在模块里的那个 chip） */
+function focusOnEid(eid, hit){
+  const el = hit && hit.kind === 'symbol'
+    ? document.querySelector(`.sym[data-eid="${eid}"]`)
+    : document.querySelector(`.card[data-eid="${eid}"]`);
+  if (!el) return;
+  if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+  el.classList.remove('focus-flash');
+  void el.offsetWidth;                 // 强制重排，让动画能重播
+  el.classList.add('focus-flash');
+  setTimeout(() => el.classList.remove('focus-flash'), 2800);
+}
+
+function render(){
+  const rawQ = ($('#q').value || '').trim();
+  const wantEid = parseEid(rawQ);            // 搜 E-号 → 定位；搜名字 → 过滤（老行为）
+  const q = wantEid == null ? rawQ.toLowerCase() : '';
+  const showTest = $('#showTest').checked;
+  const showSyms = $('#showSyms').checked;
+  const bands = $('#bands'); bands.innerHTML = '';
+  const { c2p, p2c } = groupMaps();
+  const collapsed = (eid) => isCollapsedChild(eid, c2p);
+  // E-号先在图里落位：命中模块/符号就把它从折叠组里放出来（否则下面的 collapsed 直接跳过它）
+  const hit = wantEid == null ? null : findInGraph(wantEid);
+  const focusMod = hit && hit.mod ? hit.mod.eid : null;
+  const focusEid = hit ? wantEid : null;      // 搜 E-号＝只留目标那一条（各带都按它过滤）
+  if (focusMod != null) {
+    let p = c2p.get(focusMod), guard = 0;
+    while (p != null && guard++ < 8) { if (!EXPANDED_GROUPS.has(p)) EXPANDED_GROUPS.add(p); p = c2p.get(p); }
+    if (guard) saveExpanded();
+  }
+  if (wantEid != null && !hit) {
+    // 图里确实没有：别只回"没有匹配"，说清图里有什么、这个号该去哪儿看
+    $('#free').innerHTML = ''; FREE = false;
+    bands.innerHTML = `<p class="hint">E-${wantEid} 不在当前项目的图里。<br>
+      这张图只有模块 / 符号 / 设计需求 / AI 支撑 / 外部系统 / 流程；<br>
+      约束、文档、决策、表这类元素不画在图上 → 用 MCP <code>element_get("${wantEid}")</code> 或 CLI <code>codemap get E-${wantEid}</code> 看；<br>
+      也可能是别的项目的 E 号 → 顶部「项目」切过去再搜。</p>`;
+    return;
+  }
+  const symsByMod = new Map();
+  for (const s of GRAPH.symbols) {
+    if (!symsByMod.has(s.moduleEid)) symsByMod.set(s.moduleEid, []);
+    symsByMod.get(s.moduleEid).push(s);
+  }
+  const ROWS = [
+    { key: '入口 · 接口 · 核心', layers: ['入口', '接口', '核心'] },
+    { key: '存储 · 工具', layers: ['存储', '工具'] },
+    { key: '测试', layers: ['测试'] },
+  ];
+  const byRow = new Map(ROWS.map(r => [r.key, []]));
+  const others = [];
+  for (const m of [...GRAPH.modules].sort((a, b) => {
+    const la = LAYERS.findIndex(l => l.key === a.layer), lb = LAYERS.findIndex(l => l.key === b.layer);
+    return (la - lb) || a.name.localeCompare(b.name);
+  })) {
+    const isTest = (m.layer === '测试') || m.name === 'test' || m.name.startsWith('test/');
+    if (focusMod != null && m.eid !== focusMod) continue;              // 搜 E-号：只留目标那一张，便于"看到它"
+    if (isTest && !showTest && m.eid !== focusMod) continue;
+    if (m.attention === 'hidden' && !SHOW_HIDDEN && m.eid !== focusMod) continue;
+    if (collapsed(m.eid) && m.eid !== focusMod) continue;
+    const syms = (symsByMod.get(m.eid) || []).filter(s => !q || s.name.toLowerCase().includes(q) || m.name.toLowerCase().includes(q) || (m.labelZh || '').toLowerCase().includes(q));
+    // 搜的是符号：把它排到第一个，卡片只显示前 10 个 chip 时才不会把目标挤掉
+    if (hit && hit.kind === 'symbol' && m.eid === focusMod) {
+      const i = syms.findIndex(s => s.eid === wantEid);
+      if (i > 0) syms.unshift(...syms.splice(i, 1));
+    }
+    if (q && !m.name.toLowerCase().includes(q) && !(m.labelZh || '').toLowerCase().includes(q) && syms.length === 0) continue;
+    const row = ROWS.find(r => r.layers.includes(m.layer));
+    (row ? byRow.get(row.key) : others).push({ m, syms });
+  }
+  const groups = [...ROWS.map(r => ({ key: r.key, items: byRow.get(r.key) })), { key: '其他', items: others }]
+    .filter(g => g.items.length);
+  // 设计需求带（绿=已实现 / 黄=部分 / 红=未实现）：这是"设计思路 vs 代码现状"的反馈
+  if (GRAPH.requirements && GRAPH.requirements.length) {
+    const st = { done: 0, partial: 0, missing: 0 };
+    for (const r of GRAPH.requirements) st[r.status] = (st[r.status] || 0) + 1;
+    const band = document.createElement('div'); band.className = 'band req-band';
+    const label = document.createElement('div'); label.className = 'band-label';
+    // @ctl M10 E-9631 读GRAPH · codemap shell why E-9631 @ctl-end
+    label.textContent = `设计需求 · ${GRAPH.requirements.length}（绿=已实现 ${st.done} / 黄=部分 ${st.partial} / 红=未实现 ${st.missing}）`;
+    const box = document.createElement('div'); box.className = 'band-cards';
+    for (const r of GRAPH.requirements) { if (focusEid != null && r.eid !== focusEid) continue; if (r.attention === 'hidden' && !SHOW_HIDDEN) continue; if (collapsed(r.eid)) continue; box.appendChild(reqCard(r)); }
+    band.append(label, box); bands.appendChild(band);
+  }
+  // AI 支撑能力带（绿=已上线 / 红=未做）：P0–P5 这些能力现在能直接在图里看到状态
+  if (GRAPH.capabilities && GRAPH.capabilities.length) {
+    const st = { done: 0, partial: 0, missing: 0 };
+    const real = GRAPH.capabilities.filter((c) => !c.isGroup);
+    for (const c of real) st[c.status] = (st[c.status] || 0) + 1;
+    const band = document.createElement('div'); band.className = 'band req-band';
+    const label = document.createElement('div'); label.className = 'band-label';
+    label.textContent = `AI 支撑 · ${real.length} 项（绿=已上线 ${st.done} / 黄=部分 ${st.partial} / 红=未做 ${st.missing}）`;
+    const box = document.createElement('div'); box.className = 'band-cards';
+    for (const c of GRAPH.capabilities) {
+      if (focusEid != null && c.eid !== focusEid) continue;
+      if (c.attention === 'hidden' && !SHOW_HIDDEN) continue;
+      if (collapsed(c.eid)) continue;
+      box.appendChild(reqCard({ ...c, designRef: c.stage || (c.isGroup ? '收纳' : '') }));
+    }
+    band.append(label, box); bands.appendChild(band);
+  }
+  if (GRAPH.external && GRAPH.external.length) {
+    const band = document.createElement('div'); band.className = 'band ext-band';
+    const label = document.createElement('div'); label.className = 'band-label'; label.textContent = '外部系统 · 人 / AI / 源码（只读输入面）';
+    const box = document.createElement('div'); box.className = 'band-cards';
+    for (const e of GRAPH.external) { if (focusEid != null && e.eid !== focusEid) continue; if (e.attention === 'hidden' && !SHOW_HIDDEN) continue; if (collapsed(e.eid)) continue; box.appendChild(extCard(e)); }
+    band.append(label, box); bands.appendChild(band);
+  }
+  // 流程带：LLM 参与的归档/雷达回路（人工补线，连成环）
+  if (GRAPH.flowNodes && GRAPH.flowNodes.length) {
+    const band = document.createElement('div'); band.className = 'band';
+    const label = document.createElement('div'); label.className = 'band-label';
+    const visibleFlow = GRAPH.flowNodes.filter((n) => (focusEid == null || n.eid === focusEid) && !(n.attention === 'hidden' && !SHOW_HIDDEN) && !collapsed(n.eid));
+    const hiddenFlow = GRAPH.flowNodes.length - visibleFlow.length;
+    label.textContent = `流程 · ${visibleFlow.length}${hiddenFlow ? `（另 ${hiddenFlow} 折叠）` : ''}（LLM 参与的归档/雷达回路）`;
+    const box = document.createElement('div'); box.className = 'band-cards';
+    for (const n of visibleFlow) box.appendChild(flowCard(n));
+    band.append(label, box); bands.appendChild(band);
+  }
+  // 项目＝想看的范围：2D 只平铺元素，不再画子项目/上级文件夹卡；
+  // 要看单个子项目，从项目目录页（上层）点进去。
+  for (const g of groups) {
+    const band = document.createElement('div'); band.className = 'band';
+    const label = document.createElement('div'); label.className = 'band-label'; label.textContent = `${g.key} · ${g.items.length}`;
+    const box = document.createElement('div'); box.className = 'band-cards';
+    for (const { m, syms } of g.items) box.appendChild(cardEl(m, (showSyms || m.eid === focusMod) ? syms : []));
+    band.append(label, box); bands.appendChild(band);
+  }
+  // 父元素加"含 N 项 ▸/"徽标，点击展开/折叠其子
+  for (const [pid, kids] of p2c) {
+    const card = document.querySelector(`.card[data-eid="${pid}"]`); if (!card) continue;
+    const right = card.querySelector('.right'); if (!right) continue;
+    const b = document.createElement('span'); b.className = 'gbadge'; b.title = '展开/折叠被包住的子元素';
+    b.textContent = EXPANDED_GROUPS.has(pid) ? `▾ ${kids.length}` : `▸ 含 ${kids.length}`;
+    b.addEventListener('click', (ev) => { ev.stopPropagation(); toggleGroup(pid); });
+    right.insertBefore(b, right.firstChild);
+  }
+  if (!bands.children.length) bands.innerHTML = `<p class="hint">没有匹配的模块/符号。${focusEid != null ? `E-${focusEid} 在图里但没画出来（被隐藏/折叠？点「已隐藏」或展开父元素）` : '试试 E-号（如 E-75）或模块名（如 store）。'}</p>`;
+  const saved = readPos();
+  // 注意：冻结态下 render() 会重建 #bands 新卡、旧卡仍在 #free；这里紧接着跑 freezeLayout，
+  //       它必须“只从 #bands 取 + 先清 #free + bands 空早退”，否则同一 E-号会重复出残影。
+  //       （详见 freezeLayout 上方那段「残影事故注释」）
+  if (FREE || Object.keys(saved).length) requestAnimationFrame(() => freezeLayout(FREE ? POS : saved));
+  else requestAnimationFrame(() => drawEdges());
+  // 搜 E-号：等布局落定（freezeLayout 也在 rAF 里）再滚过去闪一下，不然量到的是旧位置
+  if (hit) requestAnimationFrame(() => requestAnimationFrame(() => focusOnEid(wantEid, hit)));
+  reportViewSoon();
+}
+
+function cardEl(m, syms = []){
+  const color = layerColor(m.layer);
+  const mini = m.exports.slice(0, 14).map(x => `<span class="dotmini" style="background:${kindColor(x.kind)}" title="${esc(x.name)}"></span>`).join('');
+  const extra = m.exports.length > 14 ? `<span class="more">+${m.exports.length - 14}</span>` : '';
+  const shown = syms.slice(0, 10);
+  const symChips = shown.map(s => `<span class="sym ${kindClass(s.kind)}" data-eid="${s.eid}" title="${esc(s.kind)} @ L${esc(s.line)}"><span class="dot"></span>${esc(s.name)}</span>`).join('') +
+    (syms.length > shown.length ? `<span class="more">+${syms.length - shown.length}</span>` : '');
+  const el = document.createElement('div');
+  el.className = 'card'; el.dataset.eid = m.eid; el.style.setProperty('--c', color);
+  if (m.attention === 'muted') el.classList.add('muted'); else if (m.attention === 'hidden') el.classList.add('hidden-el');
+  const owner = m.projectName && (!GRAPH.project || m.projectName !== GRAPH.project.name) ? m.projectName + ' / ' : '';
+  el.innerHTML = `
+    <div class="head">
+      <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/></svg></span>
+      <h3>${esc(m.labelZh || (m.name === '.' ? '根目录' : m.name))}</h3>
+      <span class="right"><span class="eid" data-eid="${m.eid}">E-${m.eid}</span></span>
+    </div>
+    <div class="subname">${esc(owner + m.name)}</div>
+    ${m.role ? `<div class="role">${esc(m.role)}</div>` : ''}
+    <div class="iface">
+      <span class="port" title="有多少模块 import 我">← <b>${m.incoming}</b> 入</span>
+      <span class="port" title="我 import 了多少模块"><b>${m.outgoing}</b> 出 →</span>
+      <span class="dots">${mini}${extra || (m.exports.length ? '' : '<span class="more">无导出</span>')}</span>
+    </div>
+    ${syms.length ? `<div class="syms">${symChips}</div>` : ''}`;
+  // @ctl M02 E-9168 仲裁 · codemap shell why E-9168 @ctl-end
+  el.addEventListener('click', () => { if (suppressClick) return; if (EDIT_MODE) return handleEditClick(m.eid); if (!MOVE_MODE) select(m.eid); });
+  el.querySelector('.eid').addEventListener('click', (e) => { e.stopPropagation(); copyText('E-' + m.eid); });
+  for (const chip of el.querySelectorAll('.sym')) {
+    chip.addEventListener('click', (ev) => { ev.stopPropagation(); select(Number(chip.dataset.eid)); });
+  }
+  bindDrag(el);
+  return el;
+}
+
+const REQ_STATUS = { done: '已实现', partial: '部分', missing: '未实现' };
+function reqCard(r){
+  const el = document.createElement('div');
+  el.className = 'card req ' + r.status;
+  el.dataset.eid = r.eid;
+  el.style.setProperty('--c', r.status === 'done' ? '#059669' : r.status === 'partial' ? '#d97706' : '#dc2626');
+  if (r.attention === 'muted') el.classList.add('muted'); else if (r.attention === 'hidden') el.classList.add('hidden-el');
+  el.innerHTML = `
+    <div class="head">
+      <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg></span>
+      <h3>${esc(r.labelZh)}</h3>
+      <span class="right"><span class="eid">E-${r.eid}</span></span>
+    </div>
+    <div class="subname">${esc(r.name.split(' ')[0])} · ${esc(r.designRef)}</div>
+    <div class="role">${esc(r.evidence)}</div>
+    <span class="status ${r.status}">${REQ_STATUS[r.status] || r.status}</span>`;
+  el.addEventListener('click', () => { if (suppressClick) return; if (EDIT_MODE) return handleEditClick(r.eid); if (!MOVE_MODE) select(r.eid); });
+  el.querySelector('.eid').addEventListener('click', (ev) => { ev.stopPropagation(); copyText('E-' + r.eid); });
+  bindDrag(el);
+  return el;
+}
+
+function flowCard(n){
+  const el = document.createElement('div');
+  el.className = 'card req ' + (n.status || 'done');
+  el.dataset.eid = n.eid;
+  el.style.setProperty('--c', n.status === 'done' ? '#059669' : n.status === 'partial' ? '#d97706' : '#dc2626');
+  if (n.attention === 'muted') el.classList.add('muted'); else if (n.attention === 'hidden') el.classList.add('hidden-el');
+  el.innerHTML = `
+    <div class="head">
+      <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M9 12h3M14 7l4-1M14 17l4 1"/></svg></span>
+      <h3>${esc(n.labelZh || n.name)}</h3>
+      <span class="right"><span class="eid">E-${n.eid}</span></span>
+    </div>
+    <div class="subname">${esc(n.name)}</div>
+    ${n.role ? `<div class="role">${esc(n.role)}</div>` : ''}
+    <div class="iface"><span class="status ${esc(n.status || 'done')}">${esc(REQ_STATUS[n.status] || n.status || '')}</span></div>`;
+  el.addEventListener('click', () => { if (suppressClick) return; if (EDIT_MODE) return handleEditClick(n.eid); if (!MOVE_MODE) select(n.eid); });
+  el.querySelector('.eid').addEventListener('click', (ev) => { ev.stopPropagation(); copyText('E-' + n.eid); });
+  bindDrag(el);
+  return el;
+}
+
+function extCard(e){
+  const el = document.createElement('div');
+  el.className = 'card ext'; el.dataset.eid = e.eid; el.style.setProperty('--c', '#6b7280');
+  if (e.attention === 'muted') el.classList.add('muted'); else if (e.attention === 'hidden') el.classList.add('hidden-el');
+  el.innerHTML = `
+    <div class="head">
+      <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg></span>
+      <h3>${esc(e.labelZh)}</h3>
+      <span class="right"><span class="eid">E-${e.eid}</span></span>
+    </div>
+    <div class="subname">${esc(e.type)}</div>
+    ${e.role ? `<div class="role">${esc(e.role)}</div>` : ''}`;
+  el.addEventListener('click', () => { if (suppressClick) return; if (EDIT_MODE) return handleEditClick(e.eid); if (!MOVE_MODE) select(e.eid); });
+  el.querySelector('.eid').addEventListener('click', (ev) => { ev.stopPropagation(); copyText('E-' + e.eid); });
+  bindDrag(el);
+  return el;
+}
+
+function anchorAt(r, side, t){ if(side==='bottom')return[r.left+r.w*t,r.bottom]; if(side==='top')return[r.left+r.w*t,r.top]; if(side==='right')return[r.right,r.top+r.h*t]; return[r.left,r.top+r.h*t]; }
+function anchorOffset(p, side, dist){ return side==='right'?[p[0]+dist,p[1]]:side==='left'?[p[0]-dist,p[1]]:side==='bottom'?[p[0],p[1]+dist]:[p[0],p[1]-dist]; }
+function elbowPath(p1,s1,p2,s2){ const pad=18; const a=anchorOffset(p1,s1,pad), b=anchorOffset(p2,s2,pad); const h1=s1==='left'||s1==='right', h2=s2==='left'||s2==='right'; const pts=[p1,a];
+  if(h1&&h2){ const mx=(a[0]+b[0])/2; pts.push([mx,a[1]],[mx,b[1]]); }
+  else if(!h1&&!h2){ const my=(a[1]+b[1])/2; pts.push([a[0],my],[b[0],my]); }
+  else if(h1&&!h2){ pts.push([b[0],a[1]]); }
+  else { pts.push([a[0],b[1]]); }
+  pts.push(b,p2); return 'M'+pts.map(q=>q[0]+','+q[1]).join(' L'); }
+function drawEdges(){
+  const stage = $('#stage').getBoundingClientRect();
+  const svg = $('#edges');
+  const rects = new Map();
+  for (const el of document.querySelectorAll('.card')) {
+    const r = el.getBoundingClientRect();
+    rects.set(Number(el.dataset.eid), {
+      left: r.left - stage.left, right: r.right - stage.left,
+      top: r.top - stage.top, bottom: r.bottom - stage.top,
+      w: r.width, h: r.height,
+      cx: r.left - stage.left + r.width / 2, cy: r.top - stage.top + r.height / 2,
+    });
+  }
+  svg.setAttribute('viewBox', `0 0 ${stage.width} ${stage.height}`);
+  const { c2p } = groupMaps();
+  const ep = (id) => { const p = c2p.get(id); return (p != null && !EXPANDED_GROUPS.has(p)) ? p : id; };
+  let edges = [];
+  for (const e of GRAPH.imports) { const s = ep(e.src), d = ep(e.dst); if (s !== d) edges.push({ src: s, dst: d, kind: 'import', id: e.id }); }
+  for (const e of (GRAPH.manualEdges || [])) { const s = ep(e.src), d = ep(e.dst); if (s !== d) edges.push({ src: s, dst: d, kind: 'manual', relKind: e.kind, id: e.id, label: e.label, note: e.note }); }
+  for (const e of (GRAPH.groupEdges || [])) { if (EXPANDED_GROUPS.has(e.src)) edges.push({ src: e.src, dst: e.dst, kind: 'group', id: e.id }); }
+  // 折叠后多个子边可能重指向同一对 (src,dst,kind)，去重避免同一条线画两遍
+  { const seenK = new Set(); edges = edges.filter((e) => { const k = e.src + '|' + e.dst + '|' + e.kind; if (seenK.has(k)) return false; seenK.add(k); return true; }); }
+  for (const e of edges) {
+    const a = rects.get(e.src), b = rects.get(e.dst);
+    if (!a || !b) { e.skip = true; continue; }
+    e.key = 'L' + e.id;
+    const dx = b.cx - a.cx, dy = b.cy - a.cy;
+    if (Math.abs(dy) >= Math.abs(dx) * 0.9) { const down = dy >= 0; e.as1 = down ? 'bottom' : 'top'; e.as2 = down ? 'top' : 'bottom'; }
+    else { const rw = dx >= 0; e.as1 = rw ? 'right' : 'left'; e.as2 = rw ? 'left' : 'right'; }
+  }
+  const slots = new Map();
+  for (const e of edges) { if (e.skip) continue; for (const pr of [[e.src, e.as1], [e.dst, e.as2]]) { const k = pr[0] + ':' + pr[1]; if (!slots.has(k)) slots.set(k, []); slots.get(k).push(e); } }
+  for (const e of edges) {
+    if (e.skip) continue;
+    const l1 = slots.get(e.src + ':' + e.as1), l2 = slots.get(e.dst + ':' + e.as2);
+    e.at1 = (l1.indexOf(e) + 1) / (l1.length + 1); e.at2 = (l2.indexOf(e) + 1) / (l2.length + 1);
+    const ms = ANCHOR[e.key + ':s'], md = ANCHOR[e.key + ':d'];
+    e.s1 = ms && ms.side ? ms.side : e.as1; e.t1 = ms && ms.t != null ? ms.t : e.at1;
+    e.s2 = md && md.side ? md.side : e.as2; e.t2 = md && md.t != null ? md.t : e.at2;
+    EDGE_BY_KEY.set(e.key, e);
+  }
+  const MASK = '#fbfaf7';
+  const reqStatus = new Map([...(GRAPH.requirements || []), ...(GRAPH.capabilities || [])].map((r) => [r.eid, r.status]));
+  const paths = []; const dots = [];
+  for (const e of edges) {
+    if (e.skip) continue;
+    const vis = LINEVIS[e.key];
+    if (vis === 'hidden' && !SHOW_HIDDEN_LINES) continue;
+    const a = rects.get(e.src), b = rects.get(e.dst);
+    const p1 = anchorAt(a, e.s1, e.t1), p2 = anchorAt(b, e.s2, e.t2);
+    let d, lx, ly;
+    if (LINE_MODE === 'straight') { d = `M${p1[0]},${p1[1]} L${p2[0]},${p2[1]}`; lx = (p1[0] + p2[0]) / 2; ly = (p1[1] + p2[1]) / 2 - 4; }
+    else if (LINE_MODE === 'curve') { const dist = Math.max(40, Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) * 0.4); const c1 = anchorOffset(p1, e.s1, dist), c2 = anchorOffset(p2, e.s2, dist); d = `M${p1[0]},${p1[1]} C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p2[0]},${p2[1]}`; lx = (p1[0] + p2[0]) / 2; ly = (p1[1] + p2[1]) / 2 - 4; }
+    else { d = elbowPath(p1, e.s1, p2, e.s2); lx = (p1[0] + p2[0]) / 2; ly = (p1[1] + p2[1]) / 2 - 4; }
+    const isGroup = e.kind === 'group';
+    const op = vis === 'muted' ? 0.16 : vis === 'hidden' ? 0.3 : (e.kind === 'manual' || isGroup ? 0.85 : 0.72);
+    const col = isGroup ? '#7c3aed' : e.kind === 'manual' ? (() => { const impl = e.relKind === 'implements' ? reqStatus.get(e.src) : null; return impl === 'done' ? '#059669' : impl === 'partial' ? '#d97706' : '#8b93a1'; })() : '#9aa4b2';
+    const dash = isGroup ? ' stroke-dasharray="2 5"' : e.kind === 'manual' ? ' stroke-dasharray="5 4"' : '';
+    const marker = (e.kind === 'manual' || isGroup) ? 'url(#arrow2)' : 'url(#arrow)';
+    paths.push(`<path d="${d}" fill="none" stroke="${MASK}" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" opacity="${op}"/>`);
+    paths.push(`<path class="edge-hit" data-key="${esc(e.key)}" d="${d}" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke" style="cursor:pointer"><title>L-${e.id} ${esc(e.kind === 'manual' ? (e.relKind || '') : 'import')}：E-${e.src} → E-${e.dst}（点击看含义）</title></path>`);
+    paths.push(`<path d="${d}" stroke="${col}" stroke-width="1.6" fill="none" stroke-linejoin="round" marker-end="${marker}"${dash} opacity="${op}" pointer-events="none"/>`);
+    dots.push(`<div class="anchor-dot" data-key="${esc(e.key)}" data-end="s" title="拖到卡片任意边" style="left:${p1[0]}px;top:${p1[1]}px"></div>`);
+    dots.push(`<div class="anchor-dot" data-key="${esc(e.key)}" data-end="d" title="拖到卡片任意边" style="left:${p2[0]}px;top:${p2[1]}px"></div>`);
+    const tag = (isGroup ? `L-${e.id} 包住` : e.kind === 'manual' ? `L-${e.id} ${e.label || e.relKind || ''}` : `L-${e.id}`).trim();
+    paths.push(`<text pointer-events="none" x="${lx}" y="${ly}" text-anchor="middle" font-size="10" fill="#6b7280" opacity="${vis === 'muted' ? 0.4 : 1}" style="paint-order:stroke;stroke:${MASK};stroke-width:4;stroke-linejoin:round">${esc(tag)}</text>`);
+  }
+  svg.innerHTML = `<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#9aa4b2"/></marker><marker id="arrow2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8b93a1"/></marker></defs>` + paths.join('');
+  $('#handles').innerHTML = dots.join('');
+  LAST_RECTS = rects;
+}
+
+function edgeLabelOf(eid){
+  const find = (arr) => (arr || []).find((x) => x.eid === eid);
+  const m = find(GRAPH.modules) || find(GRAPH.external) || find(GRAPH.requirements) || find(GRAPH.capabilities);
+  return m ? (m.labelZh || m.name) : 'E-' + eid;
+}
+
+function showEdgeInfo(key){
+  const e = EDGE_BY_KEY.get(key);
+  if (!e) return;
+  const relKind = e.kind === 'manual' ? (e.relKind || 'manual') : e.kind === 'group' ? 'groups' : 'imports';
+  const kindText = {
+    imports: '代码依赖：起点模块 import 终点模块（AST 自动抽取）',
+    implements: '设计需求 → 承接它的代码模块（手工）',
+    groups: '包住式合并（R19 group）：父元素 → 被包住的子元素',
+    invokes: '调用关系（手工）', references: '引用关系（手工）', serves: '服务于（手工）',
+    injects: '注入（手工）', guards: '守护（手工）', stores: '存储（手工）', documents: '文档说明（手工）',
+    contains: '包含', depends_on: '依赖', calls: '调用', provides: '提供', configures: '配置',
+  }[relKind] || relKind;
+  const prov = e.kind === 'import' ? 'auto' : 'manual';
+  const pop = $('#popover');
+  pop.innerHTML = `<button class="close" onclick="closePopover()">×</button>
+    <h2>连线 <span style="font:600 16px ui-monospace,Consolas,monospace">L-${e.id}</span></h2>
+    <div class="kv">
+      <div class="k">关系</div><div>${esc(relKind)}（${prov}）</div>
+      <div class="k">含义</div><div>${esc(kindText)}</div>
+      <div class="k">起点</div><div><b style="cursor:pointer;color:#1f4fd1" onclick="select(${e.src})">E-${e.src} ${esc(edgeLabelOf(e.src))}</b></div>
+      <div class="k">终点</div><div><b style="cursor:pointer;color:#1f4fd1" onclick="select(${e.dst})">E-${e.dst} ${esc(edgeLabelOf(e.dst))}</b></div>
+    </div>
+    <div style="display:flex;gap:6px;margin:2px 0 8px">
+      <button class="mini linevis" data-id="${e.id}" data-v="muted">淡化</button>
+      <button class="mini linevis" data-id="${e.id}" data-v="hidden">隐藏</button>
+      <button class="mini linevis" data-id="${e.id}" data-v="">恢复</button>
+    </div>
+    ${EDIT_MODE
+      ? `<label class="hint">短标签（显示在线上）</label><input id="lfLabel" class="mini" style="width:100%;margin:2px 0 8px" value="${esc(e.label || '')}" />
+         <label class="hint">作用描述</label><textarea id="lfDesc" class="mini" style="width:100%;min-height:56px">${esc(e.note || '')}</textarea>
+         <div style="display:flex;gap:6px;margin-top:6px"><button class="mini edge-save" data-id="${e.id}">保存</button><button class="mini link-del" data-id="${e.id}">删除这条线（永久）</button></div>`
+      : (e.note ? `<p class="hint">作用：${esc(e.note)}</p>` : '')}
+    <p class="hint">开「移动锚点」可拖线两端绿点调整锚位；编辑态可改标签/描述。</p>`;
+  pop.hidden = false;
+  const w = pop.offsetWidth || 400, h = Math.min(pop.offsetHeight || 300, window.innerHeight - 100);
+  pop.style.left = Math.max(12, Math.min(window.innerWidth - w - 24, window.innerWidth / 2 - w / 2)) + 'px';
+  pop.style.top = Math.max(80, Math.min(window.innerHeight - h - 20, 150)) + 'px';
+}
+
+$('#edges').addEventListener('click', (ev) => {
+  const hit = ev.target.closest('.edge-hit');
+  if (hit) showEdgeInfo(hit.dataset.key);
+});
+
+$('#handles').addEventListener('pointerdown', (ev) => {
+  const dot = ev.target.closest('.anchor-dot');
+  if (!dot || !MOVE_ANCHOR) return;
+  ev.stopPropagation(); ev.preventDefault();
+  const key = dot.dataset.key, end = dot.dataset.end;
+  const e = EDGE_BY_KEY.get(key);
+  if (!e) return;
+  const eid = end === 's' ? e.src : e.dst;
+  const rect = LAST_RECTS.get(eid);
+  if (!rect) return;
+  const stage = $('#stage').getBoundingClientRect();
+  const move = (m) => {
+    const px = m.clientX - stage.left, py = m.clientY - stage.top;
+    ANCHOR[key + ':' + end] = sideFromPoint(rect, px, py);   // {side, t}：可拖到卡片任意一条边
+    drawEdges();
+  };
+  const up = () => {
+    document.removeEventListener('pointermove', move);
+    document.removeEventListener('pointerup', up);
+    saveAnchor();
+    toast('锚点已保存');
+  };
+  document.addEventListener('pointermove', move);
+  document.addEventListener('pointerup', up);
+});
+async function setCuration(eid, attention){
+  const r = await apiPost('/api/curation', { eid, attention });
+  if (!r.ok){ toast('失败：' + (r.hint || r.reason)); return; }
+  toast(attention === 'hidden' ? '已隐藏（点顶栏"已隐藏"可恢复）' : attention === 'muted' ? '已淡化' : '已恢复');
+  closePopover(); load();
+}
+function resetOnePos(eid){
+  const persisted = readPos();
+  if (!POS[eid] && !persisted[eid]){ toast('E-' + eid + ' 本来就是自动位置'); return; }
+  delete POS[eid]; delete persisted[eid];
+  try { localStorage.setItem(posKey(), JSON.stringify(persisted)); } catch {}
+  render(); closePopover();
+  toast('E-' + eid + ' 已恢复自动位置');
+}
+async function select(eid){
+  SELECTED = eid; reportViewSoon();
+  document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
+  const card = document.querySelector(`.card[data-eid="${eid}"]`); if (card) card.classList.add('active');
+  const r = await getJSON('/api/element?eid=' + eid);
+  const pop = $('#popover');
+  if (!r.ok) {
+    pop.innerHTML = `<button class="close" onclick="closePopover()">×</button><h2>元素</h2><p class="hint">${esc(r.hint || r.reason)}</p>`;
+    pop.hidden = false; positionPopover(card); return;
+  }
+  const e = r.data;
+  const symRow = (GRAPH.symbols || []).find(s => s.eid === e.eid);
+  const parent = symRow && symRow.moduleEid ? GRAPH.modules.find(m => m.eid === symRow.moduleEid) : null;
+  const children = (GRAPH.symbols || []).filter(s => s.moduleEid === e.eid);
+  const childChips = children.map(s =>
+    `<span class="sym ${kindClass(s.kind)}" onclick="select(${s.eid})" title="${esc(s.kind)} @ L${esc(s.line)}"><span class="dot"></span>${esc(s.name)}</span>`).join('');
+  const maxv = e.fields.reduce((m, f) => Math.max(m, f.version), 0);
+  // 「到底在哪」：模块把它落在哪些文件直接摊开；符号用它自己的 summary（function @ 文件:行）
+  const filesF = e.fields.find(f => f.key === 'files');
+  const files = filesF && Array.isArray(filesF.value) ? filesF.value.map(String) : [];
+  const filesRow = files.length
+    ? `<div class="k">位置</div><div style="word-break:break-all">${files.slice(0, 4).map(x => esc(x)).join('<br>')}${files.length > 4 ? `<br><span class="hint">…另 ${files.length - 4} 个文件</span>` : ''}</div>`
+    : (e.type === 'code_symbol' && e.summary ? `<div class="k">位置</div><div style="word-break:break-all">${esc(e.summary)}</div>` : '');
+  const fields = e.fields.map(f => `
+    <div class="field" data-eid="${e.eid}" data-key="${esc(f.key)}" data-version="${f.version}" data-json="${esc(JSON.stringify(f.value))}">
+      <div class="fh">${esc(f.key)}
+        <span class="tag ${f.origin === 'ai' ? 'ai' : f.origin === 'human' ? 'human' : ''}">${esc(f.state)}</span>
+        <span class="tag">${esc(f.origin || '-')}</span>${f.inferred ? '<span class="tag">inferred</span>' : ''}
+        <span class="tag">v${f.version}</span>
+        ${EDIT_MODE ? '<button class="mini field-edit">改</button>' : ''}
+      </div>
+      <div class="val">${esc(JSON.stringify(f.value, null, 1)).slice(0, 1200)}</div>
+      ${f.evidence.length ? `<div class="hint">证据：${esc(f.evidence.map(x => x.path ? x.path + ':' + (x.lines||'') : (x.eid ? 'E-'+x.eid : x.kind)).join(' · '))}</div>` : ''}
+    </div>`).join('');
+  pop.innerHTML = `<button class="close" onclick="closePopover()">×</button>
+    <h2>元素信息</h2>
+    <div class="idbox"><span class="big">E-${e.eid}</span>
+      <button onclick="copyText('E-${e.eid}')">复制 E-号</button>
+      <button onclick="copyPrompt(${e.eid})">复制指令</button>
+    </div>
+    <div style="display:flex;gap:6px;margin:2px 0 8px">
+      <button class="mini curate" data-eid="${e.eid}" data-attention="muted">淡化</button>
+      <button class="mini curate" data-eid="${e.eid}" data-attention="hidden">隐藏</button>
+      <button class="mini curate" data-eid="${e.eid}" data-attention="normal">恢复</button>
+      <button class="mini resetpos" data-eid="${e.eid}">恢复位置</button>
+    </div>
+    <div class="kv">
+      <div class="k">类型</div><div>${esc(e.type)}</div>
+      <div class="k">名字</div><div>${esc(e.name)}</div>
+      ${parent ? `<div class="k">所属模块</div><div><b style="cursor:pointer;color:#1f4fd1" onclick="select(${parent.eid})">E-${parent.eid} ${esc(parent.labelZh || parent.name)}</b> <span class="hint">(${esc(parent.name)})</span></div>` : ''}
+      <div class="k">状态</div><div>${esc(e.state)}${e.alive ? '' : ' · dead'}</div>
+      <div class="k">ref</div><div style="word-break:break-all">${esc(e.ref || '-')}</div>
+      ${filesRow}
+    </div>
+    ${e.summary ? `<p>${esc(e.summary)}</p>` : ''}
+    ${children.length ? `<h2 style="margin-top:12px">内部符号（${children.length}）</h2><div class="syms">${childChips}</div>` : ''}
+    <h2 style="margin-top:12px">字段（${e.fields.length}）</h2>${fields || '<p class="hint">无字段</p>'}
+    ${EDIT_MODE ? `<div id="addFieldBox"><button class="mini" id="addField" data-eid="${e.eid}">＋ 加字段</button></div>` : ''}
+    ${(() => {
+      const internal = e.relations.filter((r) => r.kind === 'contains');
+      const links = e.relations.filter((r) => r.kind !== 'contains');
+      const internalHtml = (!children.length && internal.length)
+        ? `<h2 style="margin-top:12px">内部包含（${internal.length}）</h2>` + internal.map((r) => `<div class="rel" onclick="select(${r.otherEid})"><span class="dotmark"></span>E-${r.otherEid} ${esc(edgeLabelOf(r.otherEid))}</div>`).join('')
+        : '';
+      const linksHtml = `<h2 style="margin-top:12px">接口关系（${links.length}）</h2>` + (links.map((r) => `<div class="rel" onclick="select(${r.otherEid})">${r.direction === 'out' ? '→' : '←'} E-${r.otherEid} ${esc(r.kind)} <span class="hint">${esc(edgeLabelOf(r.otherEid))}</span></div>`).join('') || '<p class="hint">无</p>');
+      return internalHtml + linksHtml;
+    })()}`;
+  pop.dataset.maxv = maxv;
+  pop.hidden = false;
+  positionPopover(card);
+}
+
+function positionPopover(card){
+  const pop = $('#popover');
+  const w = pop.offsetWidth || 400;
+  const h = Math.min(pop.offsetHeight || 420, window.innerHeight - 100);
+  let x, y;
+  if (card) {
+    const r = card.getBoundingClientRect();
+    x = r.right + 14;
+    y = Math.max(88, r.top - 6);
+    if (x + w > window.innerWidth - 12) x = r.left - w - 14;
+  } else {
+    x = window.innerWidth - w - 24; y = 110;
+  }
+  x = Math.max(12, Math.min(x, window.innerWidth - w - 12));
+  y = Math.max(80, Math.min(y, window.innerHeight - h - 16));
+  pop.style.left = x + 'px'; pop.style.top = y + 'px';
+}
+function closePopover(){
+  const pop = $('#popover'); pop.hidden = true;
+  document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
+}
+
+// ---- 拖动与自由位置 ----
+// 位置/锚点/线型都**按项目分开存**（?project=…）；早期页面开在 /（没有 ?project）时写在 :default 名下，
+// 2026-10-22 加：首次升级自动把 :default 那一份搬到当前项目名下，别让人以为"位置全丢了"。
+const projName = () => new URLSearchParams(location.search).get('project') || 'default';
+(function migrateLegacyKeys(){
+  try {
+    if (localStorage.getItem('codemap:migrated:1')) return;
+    for (const n of ['pos', 'line', 'expanded', 'anchor', 'linevis']) {
+      const legacy = localStorage.getItem('codemap:' + n + ':default');
+      if (legacy != null && localStorage.getItem('codemap:' + n + ':' + projName()) == null) {
+        localStorage.setItem('codemap:' + n + ':' + projName(), legacy);
+      }
+    }
+    localStorage.setItem('codemap:migrated:1', '1');
+  } catch {}
+})();
+// @ctl M15 E-9169 键构造 · codemap shell why E-9169 @ctl-end
+const posKey = () => 'codemap:pos:' + projName();
+const LINE_MODES = ['elbow', 'straight', 'curve'];
+const LINE_NAME = { elbow: '折线', straight: '直线', curve: '曲线' };
+const lineKey = () => 'codemap:line:' + projName();
+// @ctl M15 E-9636 键读 · codemap shell why E-9636 @ctl-end
+const readLine = () => { try { const v = localStorage.getItem(lineKey()); return LINE_MODES.includes(v) ? v : 'elbow'; } catch { return 'elbow'; } };
+let LINE_MODE = readLine();
+function updateLineBtn() { const b = $('#lineToggle'); if (b) b.textContent = '线：' + LINE_NAME[LINE_MODE]; }
+let FREE = false;
+let MOVE_MODE = false;
+let MOVE_ANCHOR = false;
+let EDIT_MODE = false;
+let LINK_SRC = null;
+let SHOW_HIDDEN = false;
+let EDIT_TOOL = 'connect';   // connect | merge
+const MERGE_SEL = new Set();
+const expandedKey = () => 'codemap:expanded:' + projName();
+const readExpanded = () => { try { return new Set(JSON.parse(localStorage.getItem(expandedKey()) || '[]')); } catch { return new Set(); } };
+const EXPANDED_GROUPS = readExpanded();   // 展开中的父元素 eid（默认折叠；刷新后保持上次展开状态）
+const saveExpanded = () => { try { localStorage.setItem(expandedKey(), JSON.stringify([...EXPANDED_GROUPS])); } catch {} };
+// ---- 当前视角上报（E-2469）：人此刻看哪批 → /api/view/current → MCP view_get ----
+let SELECTED = null;   // 最近点开的元素
+let VIEW_TIMER = null, VIEW_LAST = '';
+function reportViewSoon(){ clearTimeout(VIEW_TIMER); VIEW_TIMER = setTimeout(reportView, 1200); }
+async function reportView(){
+  try {
+    const project = new URLSearchParams(location.search).get('project') || undefined;
+    const visible = (GRAPH.capabilities || []).filter(c => c.attention !== 'hidden').map(c => c.eid);
+    const spec = { project, selected: SELECTED || null, expanded: [...EXPANDED_GROUPS], visible, lineMode: LINE_MODE };
+    const j = JSON.stringify(spec);
+    if (j === VIEW_LAST) return;
+    VIEW_LAST = j;
+    await apiPost('/api/view/current', spec);
+  } catch {}
+}
+function groupMaps(){ const c2p = new Map(), p2c = new Map(); for (const g of (GRAPH.groupEdges || [])){ c2p.set(g.dst, g.src); if (!p2c.has(g.src)) p2c.set(g.src, []); p2c.get(g.src).push(g.dst); } return { c2p, p2c }; }
+function isCollapsedChild(eid, c2p){ const p = c2p.get(eid); return p != null && !EXPANDED_GROUPS.has(p); }
+function toggleGroup(pid){ if (EXPANDED_GROUPS.has(pid)) EXPANDED_GROUPS.delete(pid); else EXPANDED_GROUPS.add(pid); saveExpanded(); render(); }
+const POS = {};
+const readPos = () => { try { return JSON.parse(localStorage.getItem(posKey()) || '{}'); } catch { return {}; } };
+const savePos = () => { try { localStorage.setItem(posKey(), JSON.stringify({ ...readPos(), ...POS })); } catch {} };   // 合并持久化：折叠中的子卡位置不会被写丢
+
+// ---- 连线锚点可调：每个边的起点/终点偏移（0~1，沿边比例），按项目记住 ----
+const anchorKey = () => 'codemap:anchor:' + projName();
+const readAnchor = () => { try { return JSON.parse(localStorage.getItem(anchorKey()) || '{}'); } catch { return {}; } };
+const saveAnchor = () => { try { localStorage.setItem(anchorKey(), JSON.stringify(ANCHOR)); } catch {} };
+const ANCHOR = readAnchor();
+let LAST_RECTS = new Map();
+const EDGE_BY_KEY = new Map();
+const edgeKey = (e) => 'L' + e.id;
+
+// 拖锚点：指针离哪条边最近就挂哪条边（可跨边）
+function sideFromPoint(r, px, py){
+  const dTop = Math.abs(py - r.top), dBot = Math.abs(r.bottom - py), dLeft = Math.abs(px - r.left), dRight = Math.abs(r.right - px);
+  const m = Math.min(dTop, dBot, dLeft, dRight);
+  const cl = (v) => Math.max(0.05, Math.min(0.95, v));
+  if (m === dTop) return { side: 'top', t: cl((px - r.left) / r.w) };
+  if (m === dBot) return { side: 'bottom', t: cl((px - r.left) / r.w) };
+  if (m === dLeft) return { side: 'left', t: cl((py - r.top) / r.h) };
+  return { side: 'right', t: cl((py - r.top) / r.h) };
+}
+
+// 线的可见性（纯显示，按线 id 存本机）：muted=淡化 / hidden=隐藏
+const lineVisKey = () => 'codemap:linevis:' + projName();
+// @ctl M15 E-9639 键读 · codemap shell why E-9639 @ctl-end
+const readLineVis = () => { try { return JSON.parse(localStorage.getItem(lineVisKey()) || '{}'); } catch { return {}; } };
+const LINEVIS = readLineVis();
+let SHOW_HIDDEN_LINES = false;
+const saveLineVis = () => { try { localStorage.setItem(lineVisKey(), JSON.stringify(LINEVIS)); } catch {} };
+function setLineVis(id, v){
+  const k = 'L' + id;
+  if (!v) delete LINEVIS[k]; else LINEVIS[k] = v;
+  saveLineVis(); drawEdges(); renderLegend();
+}
+
+/* ══════════════ 残影事故注释（只读，别删）══════════════
+ * 症状：拖动方块时，旧位置还留着一张卡（残影），点「刷新」就没了。
+ *
+ * 当时的错因（f926a11 那版）：
+ *   const cards = [...document.querySelectorAll('.card')];   // 捞“全部”卡
+ *   free.innerHTML = '';
+ *   for (...) free.appendChild(...);                          // 再把“全部”塞回自由层
+ * 问题：冻结态下只要再跑一次 render()（点隐藏/淡化、搜索、切“显示测试”、展开合并…
+ *   都会 load→render），#bands 里会重建出“新卡”，而 #free 里还留着“旧卡”——
+ *   同一个 E-号就有了两套 DOM。querySelectorAll('.card') 把两套都捞进来，清空后又
+ *   把两套都 append 回去，于是自由层里同一 E-号两个节点、位置重叠。
+ *   拖动其中一张，另一张原地不动 = 看到的那张“残影”；整页刷新重渲染才清掉。
+ *
+ * 为什么“改成 transform 修残影”当时没用：残影是“多出来的第二个 DOM 节点”，
+ *   不是重绘/合成层滞后。换定位方式（left/top → transform）治不了重复节点。
+ *
+ * 为什么现在好了（本函数已改成下面三条，堵死了重复路径）：
+ *   ① 只从 #bands 取卡（bandsCards），不再把 #free 里的旧卡捞进数组；
+ *   ② append 前先 free.innerHTML = ''，旧卡彻底清掉；
+ *   ③ #bands 为空就早退（卡片已经在自由层），既不重复搬、也不会清空自由层。
+ *
+ * 以后改这里，必须守住这三条不变量，否则残影会回来：
+ *   - 绝不 document.querySelectorAll('.card') + appendChild（双胞胎的直接成因）；
+ *   - append 前必须先 free.innerHTML = ''；
+ *   - #bands 为空要早退。
+ *
+ * 旁注：残影有两种病因——(A) DOM 重复节点（本次）；(B) 合成层重绘滞后
+ *   （#free .card 的 will-change:transform + .stage 的虚线点阵背景是 B 的温床）。
+ *   本次是 A；若以后把拖动改回 left/top、或去掉冻结时的重排，B 可能回来，
+ *   那时才需要从 CSS/重绘角度治。?probe=4 只在“刚加载就拖”路径数重复节点
+ *   （那条路 #free 为空、不会产生双胞胎），所以报 dupes:1 把人带偏了；
+ *   真正复现是“先进移动态 → 再做一次触发 render 的操作 → 再拖”。
+ * ═══════════════════════════════════════════════════ */
+function freezeLayout(saved){
+  const stage = $('#stage');
+  const free = $('#free');
+  const bands = $('#bands');
+  // @ctl M03 E-9632 取卡层 · codemap shell why E-9632 @ctl-end
+  const bandsCards = [...bands.querySelectorAll('.card')];
+  // 关键：bands 里没有卡＝卡片已经在自由层（或本来就没有）——绝不能清自由层，否则"移动方块"会让全部消失
+  if (!bandsCards.length){ requestAnimationFrame(drawEdges); return; }
+  bands.style.display = '';                         // 显示 flow，才能量到（含刚展开的新卡片）真实位置
+  free.innerHTML = '';                              // 清掉上一批自由层卡片，避免与新卡重复
+  const sr = stage.getBoundingClientRect();
+  // 合并持久化：折叠态下子卡不在 POS 里，就用 localStorage 上次保存的位置；POS 里的新值优先
+  const positions = { ...readPos(), ...(saved || {}) };
+  const stageW = stage.clientWidth, stageH = Math.max(stage.scrollHeight, stage.clientHeight);
+  // 先把所有位置量完，再统一搬进自由层——边搬边量会触发布局重排，导致方块叠在一起
+  const items = bandsCards.map((el) => {
+    const r = el.getBoundingClientRect();
+    const eid = Number(el.dataset.eid);
+    const auto = { x: Math.max(0, r.left - sr.left - 22), y: Math.max(0, r.top - sr.top - 34), h: r.height };
+    let p = positions[eid];
+    if (!p) p = auto;
+    // 自愈（2026-10-22 改）：**不再丢弃存的位置**——只把负数夹回 0、明显损坏（>2 万 px）才回退自动。
+    // 原逻辑"超出画布就丢"在图从 430 涨到 2000+ 元素后会把人的排布整批抹掉，这是那次"位置全恢复默认"的元凶之一。
+    else {
+      if (p.x < 0 || p.y < 0) p = { ...p, x: Math.max(0, p.x), y: Math.max(0, p.y) };
+      else if (p.x > 20000 || p.y > 20000) p = auto;
+    }
+    return { el, eid, p, h: r.height };
+  });
+  let maxBottom = 0;
+  for (const it of items) {
+    it.el.style.transform = `translate(${it.p.x}px, ${it.p.y}px)`;
+    POS[it.eid] = { x: it.p.x, y: it.p.y };
+    free.appendChild(it.el);                        // appendChild 把节点从 bands 移走，bands 自然变空
+    maxBottom = Math.max(maxBottom, it.p.y + it.h);
+  }
+  bands.style.display = 'none';
+  stage.style.paddingBottom = Math.max(60, maxBottom + 40) + 'px';
+  FREE = true;
+  requestAnimationFrame(drawEdges);
+}
+
+function bindDrag(el){
+  el.addEventListener('pointerdown', (ev) => {
+    if (!MOVE_MODE || MOVE_ANCHOR) return; // 只在「移动方块」态拖动；锚点态优先给锚点
+    if (ev.target.closest('button, .eid, .sym')) return;
+    if (!FREE) freezeLayout(POS);
+    const base = POS[Number(el.dataset.eid)] || { x: 0, y: 0 };
+    const stageEl = $('#stage');
+    const startX = ev.clientX, startY = ev.clientY;
+    let moved = false;
+    el.classList.add('dragging');
+    try { el.setPointerCapture(ev.pointerId); } catch {}
+    const move = (e2) => {
+      const dx = e2.clientX - startX, dy = e2.clientY - startY;
+      if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
+      const maxX = Math.max(0, stageEl.clientWidth - el.offsetWidth - 4);
+      const maxY = Math.max(0, stageEl.scrollHeight - el.offsetHeight - 4);
+      const nx = Math.min(maxX, Math.max(0, base.x + dx)), ny = Math.min(maxY, Math.max(0, base.y + dy));
+      // @ctl M10 E-9170 双写 · codemap shell why E-9170 @ctl-end
+      el.style.transform = `translate(${nx}px, ${ny}px)`;
+      POS[Number(el.dataset.eid)] = { x: nx, y: ny };
+      requestAnimationFrame(drawEdges);
+    };
+    const up = () => {
+      el.classList.remove('dragging');
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      savePos();
+      if (moved) { suppressClick = true; setTimeout(() => (suppressClick = false), 50); }
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+  });
+}
+
+function copyText(t){ navigator.clipboard?.writeText(t); toast('已复制：' + t); }
+function copyPrompt(eid){
+  const card = document.querySelector(`.card[data-eid="${eid}"]`);
+  const name = card ? card.querySelector('h3').textContent : '';
+  const txt = `[E-${eid}] ${name}\n意图：（在这里写你要改什么）\n约束：只改这个元素相关代码；改完登记变更。`;
+  navigator.clipboard?.writeText(txt); toast('已复制指令模板');
+}
+function toast(msg){
+  const d = document.createElement('div');
+  d.textContent = msg;
+  d.style.cssText = 'position:fixed;left:50%;bottom:42px;transform:translateX(-50%);background:#111827;color:#fff;padding:8px 12px;border-radius:8px;font-size:12px;z-index:99';
+  document.body.appendChild(d); setTimeout(() => d.remove(), 1400);
+}
+
+$('#refresh').addEventListener('click', load);
+let Q_TIMER = null;
+$('#q').addEventListener('input', () => {
+  clearTimeout(Q_TIMER);
+  Q_TIMER = setTimeout(() => {
+    render();
+    // 搜 E-号：滚到卡片闪一下之后，把信息框也打开——里面「位置」那行才是"到底在哪"
+    const eid = parseEid($('#q').value);
+    if (eid != null && findInGraph(eid)) select(eid);
+  }, 200);
+});
+$('#showTest').addEventListener('change', render);
+$('#showSyms').addEventListener('change', render);
+// @ctl M16 E-9171 JS侧类名 · codemap shell why E-9171 @ctl-end
+function applyModeUI(){
+  document.body.classList.toggle('move-mode', MOVE_MODE);
+  document.body.classList.toggle('anchor-mode', MOVE_ANCHOR);
+  document.body.classList.toggle('edit-mode', EDIT_MODE);
+  $('#moveToggle').classList.toggle('on', MOVE_MODE); $('#moveToggle').textContent = MOVE_MODE ? '完成移动' : '移动方块';
+  $('#anchorToggle').classList.toggle('on', MOVE_ANCHOR); $('#anchorToggle').textContent = MOVE_ANCHOR ? '完成锚点' : '移动锚点';
+  $('#editToggle').classList.toggle('on', EDIT_MODE); $('#editToggle').textContent = EDIT_MODE ? '完成编辑' : '编辑';
+  $('#editBar').hidden = !EDIT_MODE;
+  if (EDIT_MODE){ EDIT_TOOL = 'connect'; clearWrap(); document.querySelectorAll('#editBar .tool').forEach(b => b.classList.toggle('on', b.dataset.tool === 'connect')); $('#mergeBox').hidden = true; setLinkStatus('连线：点起点方块 → 点终点方块 → 选关系'); }
+  else { clearLink(); clearMergeSel(); clearWrap(); $('#createForm').hidden = true; $('#linkForm').hidden = true; }
+}
+// @ctl M01 E-9172 互斥声明 · codemap shell why E-9172 @ctl-end
+// 四态互斥：view｜move｜anchor｜edit（再点当前态＝回 view）
+function setMode(target){
+  const cur = MOVE_MODE ? 'move' : MOVE_ANCHOR ? 'anchor' : EDIT_MODE ? 'edit' : 'view';
+  const next = cur === target ? 'view' : target;
+  if (MOVE_MODE) savePos();
+  if (MOVE_ANCHOR) saveAnchor();
+  MOVE_MODE = next === 'move'; MOVE_ANCHOR = next === 'anchor'; EDIT_MODE = next === 'edit';
+  closePopover();
+  if (MOVE_MODE) freezeLayout(POS);   // 进入移动态：先按当前实际位置冻结，不跳
+  applyModeUI();
+  toast(next === 'move' ? '移动方块：拖动方块，完成点「完成移动」'
+       : next === 'anchor' ? '移动锚点：拖线两端绿点，完成点「完成锚点」'
+       : next === 'edit' ? '编辑：＋新建元素，或点两个方块连线、点字段「改」'
+       : '退出模式，点击看信息');
+}
+async function apiPost(path, body){
+  const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return r.json();
+}
+function setLinkStatus(t){ const s = $('#linkStatus'); if (s) s.textContent = t; }
+function clearLink(){ LINK_SRC = null; document.querySelectorAll('.card.link-src').forEach(c => c.classList.remove('link-src')); setLinkStatus(''); $('#linkForm').hidden = true; $('#cancelLink').hidden = true; }
+function handleConnectClick(eid){
+  if (LINK_SRC == null){ LINK_SRC = eid; const c = document.querySelector(`.card[data-eid="${eid}"]`); c && c.classList.add('link-src'); setLinkStatus('起点 E-' + eid + ' → 再点一个方块作终点'); $('#cancelLink').hidden = false; return; }
+  if (LINK_SRC === eid){ clearLink(); return; }
+  $('#lfEnds').textContent = `E-${LINK_SRC} ${edgeLabelOf(LINK_SRC)}  →  E-${eid} ${edgeLabelOf(eid)}`;
+  $('#linkForm').dataset.src = LINK_SRC; $('#linkForm').dataset.dst = eid; $('#lfLabel').value = ''; $('#lfNote').value = '';
+  $('#linkForm').hidden = false;
+  setLinkStatus(`连 E-${LINK_SRC} → E-${eid}，选关系后点「连」`);
+}
+function setEditTool(tool){
+  EDIT_TOOL = tool;
+  clearLink(); clearMergeSel(); clearWrap();
+  document.querySelectorAll('#editBar .tool').forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
+  $('#mergeBox').hidden = tool !== 'merge';
+  setLinkStatus(tool === 'merge' ? '合并：点选 2 个以上方块，填父元素名，点「合并」（会新建父卡）'
+    : tool === 'wrap' ? '包住：先点「父卡」，再点「要被包住的卡」（不新建，A 直接成为父）'
+    : '连线：点起点方块 → 点终点方块 → 选关系');
+}
+let WRAP_SRC = null;
+function clearWrap(){ if (WRAP_SRC != null){ const c = document.querySelector(`.card[data-eid="${WRAP_SRC}"]`); if (c) c.classList.remove('link-src'); } WRAP_SRC = null; }
+function handleEditClick(eid){
+  if (EDIT_TOOL === 'merge') return toggleMergeSelect(eid);
+  if (EDIT_TOOL === 'wrap') return handleWrapClick(eid);
+  return handleConnectClick(eid);
+}
+function handleWrapClick(eid){
+  // @ctl M16 E-9633 类名 · codemap shell why E-9633 @ctl-end
+  if (WRAP_SRC == null){ WRAP_SRC = eid; const c = document.querySelector(`.card[data-eid="${eid}"]`); if (c) c.classList.add('link-src'); setLinkStatus(`父 = E-${eid}（${edgeLabelOf(eid)}）→ 再点要被包住的卡`); return; }
+  if (WRAP_SRC === eid){ clearWrap(); setLinkStatus('已取消，重新点父卡'); return; }
+  doWrap(WRAP_SRC, eid);
+}
+async function doWrap(parent, child){
+  const r = await apiPost('/api/group', { src: parent, dst: child });
+  if (!r.ok){ toast('包住失败：' + (r.hint || r.reason)); return; }
+  toast(`已让 E-${parent} 包住 E-${child}（点父卡「含N」可展开）`);
+  clearWrap(); load();
+}
+function toggleMergeSelect(eid){
+  if (MERGE_SEL.has(eid)) MERGE_SEL.delete(eid); else MERGE_SEL.add(eid);
+  const c = document.querySelector(`.card[data-eid="${eid}"]`); if (c) c.classList.toggle('sel', MERGE_SEL.has(eid));
+  updateMergeBox();
+}
+function clearMergeSel(){ for (const id of MERGE_SEL){ const c = document.querySelector(`.card[data-eid="${id}"]`); if (c) c.classList.remove('sel'); } MERGE_SEL.clear(); updateMergeBox(); }
+function updateMergeBox(){ const go = $('#mergeGo'); if (go) go.textContent = MERGE_SEL.size >= 2 ? `合并 ${MERGE_SEL.size} 个` : '合并(选≥2)'; }
+async function doMerge(){
+  if (MERGE_SEL.size < 2){ toast('至少选 2 个方块'); return; }
+  const name = ($('#mergeName').value || '').trim();
+  if (!name){ toast('给父元素起个名字'); return; }
+  const r = await apiPost('/api/merge', { sources: [...MERGE_SEL], mode: 'group', name });
+  if (!r.ok){ toast('合并失败：' + (r.hint || r.reason)); return; }
+  toast(`已建父元素 E-${r.data.eid}「${r.data.name}」包住 ${[...MERGE_SEL].map(x => 'E-' + x).join('、')}`);
+  clearMergeSel(); $('#mergeName').value = ''; load();
+}
+function startFieldEdit(btn){
+  const field = btn.closest('.field'); const val = field.querySelector('.val');
+  val.innerHTML = `<textarea class="field-ta" style="width:100%;min-height:70px;font:12px/1.5 ui-monospace,monospace">${esc(field.dataset.json || 'null')}</textarea>
+    <div style="display:flex;gap:6px;margin-top:6px"><button class="mini field-save" data-eid="${field.dataset.eid}" data-key="${esc(field.dataset.key)}">保存</button><button class="mini field-cancel" data-eid="${field.dataset.eid}">取消</button></div>`;
+  val.querySelector('textarea').focus();
+}
+async function saveFieldEdit(btn){
+  const field = btn.closest('.field'); const ta = field.querySelector('textarea');
+  const maxv = Number($('#popover').dataset.maxv || 0);
+  const r = await apiPost('/api/field', { eid: Number(btn.dataset.eid), key: btn.dataset.key, value: ta.value, expectedVersion: maxv });
+  if (!r.ok){ toast('保存失败：' + (r.hint || r.reason)); return; }
+  toast(`已保存 ${btn.dataset.key} → v${r.data.version}（${r.data.state}）`);
+  if (['label_zh', 'role', 'layer', 'status'].includes(btn.dataset.key)) load(); else select(Number(btn.dataset.eid));
+}
+function addFieldRow(eid){
+  const box = $('#addFieldBox'); if (!box) return;
+  box.innerHTML = `<div style="display:flex;gap:6px;margin-top:6px"><input class="mini" id="nfKey" placeholder="字段名" style="flex:1" /><input class="mini" id="nfVal" placeholder="值（文本或 JSON）" style="flex:2" /><button class="mini" id="addGo" data-eid="${eid}">加</button></div>`;
+  box.querySelector('#nfKey').focus();
+}
+async function addFieldGo(eid){
+  const key = ($('#nfKey').value || '').trim(), value = $('#nfVal').value;
+  if (!key){ toast('字段名必填'); return; }
+  const r = await apiPost('/api/field', { eid, key, value });
+  if (!r.ok){ toast('失败：' + (r.hint || r.reason)); return; }
+  toast(`已加字段 ${key} → v${r.data.version}`); select(eid);
+}
+$('#lineToggle').addEventListener('click', () => {
+  const i = LINE_MODES.indexOf(LINE_MODE);
+  LINE_MODE = LINE_MODES[(i + 1) % LINE_MODES.length];
+  try { localStorage.setItem(lineKey(), LINE_MODE); } catch {}
+  updateLineBtn();
+  drawEdges();
+  toast('连线样式：' + LINE_NAME[LINE_MODE]);
+});
+$('#moveToggle').addEventListener('click', () => setMode('move'));
+$('#anchorToggle').addEventListener('click', () => setMode('anchor'));
+$('#editToggle').addEventListener('click', () => setMode('edit'));
+$('#cancelLink').addEventListener('click', clearLink);
+$('#lfCancel').addEventListener('click', () => { $('#linkForm').hidden = true; clearLink(); });
+$('#lfGo').addEventListener('click', async () => {
+  const f = $('#linkForm'); const src = Number(f.dataset.src), dst = Number(f.dataset.dst);
+  const kind = $('#lfKind').value, label = $('#lfLabel').value.trim(), note = $('#lfNote').value.trim();
+  const r = await apiPost('/api/link', { src, dst, kind, label: label || undefined, note: note || undefined });
+  if (!r.ok){ toast('连线失败：' + (r.hint || r.reason)); return; }
+  toast(`已连 E-${src} → E-${dst}（${kind}）`);
+  clearLink(); load();
+});
+$('#newBtn').addEventListener('click', () => { $('#createForm').hidden = !$('#createForm').hidden; });
+$('#cfCancel').addEventListener('click', () => { $('#createForm').hidden = true; });
+$('#cfCreate').addEventListener('click', async () => {
+  const name = $('#cfName').value.trim();
+  if (!name){ toast('名字必填'); return; }
+  const body = { type: $('#cfType').value, name, label_zh: $('#cfLabel').value.trim() || undefined, layer: $('#cfLayer').value.trim() || undefined, role: $('#cfRole').value.trim() || undefined };
+  const r = await apiPost('/api/create', body);
+  if (!r.ok){ toast('创建失败：' + (r.hint || r.reason)); return; }
+  toast(`已建 E-${r.data.eid} ${r.data.name}`);
+  $('#cfName').value = $('#cfLabel').value = $('#cfLayer').value = $('#cfRole').value = '';
+  $('#createForm').hidden = true; load();
+});
+$('#toolConnect').addEventListener('click', () => setEditTool('connect'));
+$('#toolMerge').addEventListener('click', () => setEditTool('merge'));
+$('#toolWrap').addEventListener('click', () => setEditTool('wrap'));
+$('#mergeGo').addEventListener('click', doMerge);
+$('#mergeCancel').addEventListener('click', clearMergeSel);
+$('#popover').addEventListener('click', async (ev) => {
+  const del = ev.target.closest('.link-del');
+  if (del){ if (!confirm('删除＝后台数据清除，不可撤销；如需恢复要重新连线/重建。确定删除这条线？')) return; const r = await apiPost('/api/unlink', { id: Number(del.dataset.id) }); toast(r.ok ? '已删除（后台数据已清除）' : ('删除失败：' + (r.hint || r.reason))); closePopover(); load(); return; }
+  const es = ev.target.closest('.edge-save');
+  if (es){ const r = await apiPost('/api/edge', { id: Number(es.dataset.id), label: $('#lfLabel').value, note: $('#lfDesc').value }); toast(r.ok ? '连线已更新' : ('保存失败：' + (r.hint || r.reason))); if (r.ok) load(); return; }
+  const lv = ev.target.closest('.linevis'); if (lv){ setLineVis(Number(lv.dataset.id), lv.dataset.v); closePopover(); return; }
+  const eb = ev.target.closest('.field-edit'); if (eb){ startFieldEdit(eb); return; }
+  const sv = ev.target.closest('.field-save'); if (sv){ saveFieldEdit(sv); return; }
+  const ca = ev.target.closest('.field-cancel'); if (ca){ select(Number(ca.dataset.eid)); return; }
+  const cur = ev.target.closest('.curate'); if (cur){ setCuration(Number(cur.dataset.eid), cur.dataset.attention); return; }
+  const rp = ev.target.closest('.resetpos'); if (rp){ resetOnePos(Number(rp.dataset.eid)); return; }
+  const af = ev.target.closest('#addField'); if (af){ addFieldRow(Number(af.dataset.eid)); return; }
+  const ag = ev.target.closest('#addGo'); if (ag){ addFieldGo(Number(ag.dataset.eid)); return; }
+});
+$('#resetLayout').addEventListener('click', () => {
+  try { localStorage.removeItem(posKey()); localStorage.removeItem(anchorKey()); localStorage.removeItem(lineVisKey()); } catch {}
+  for (const k of Object.keys(POS)) delete POS[k];
+  for (const k of Object.keys(ANCHOR)) delete ANCHOR[k];
+  for (const k of Object.keys(LINEVIS)) delete LINEVIS[k];
+  SHOW_HIDDEN = false; SHOW_HIDDEN_LINES = false;
+  FREE = false; MOVE_MODE = false; MOVE_ANCHOR = false; EDIT_MODE = false;
+  $('#bands').style.display = '';
+  $('#free').innerHTML = '';
+  $('#stage').style.paddingBottom = '';
+  applyModeUI();
+  render();
+  toast('已恢复自动排版与锚点');
+});
+document.addEventListener('click', (e) => {
+  const pop = $('#popover');
+  if (pop.hidden) return;
+  if (e.target.closest('#popover') || e.target.closest('.card') || e.target.closest('.edge-hit') || e.target.closest('.anchor-dot')) return;
+  closePopover();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePopover(); });
+window.addEventListener('resize', () => requestAnimationFrame(drawEdges));
+load().catch(err => { $('#bands').innerHTML = '<p class="hint">加载失败：' + esc(err.message) + '</p>'; });
+</script>
+</body>
+</html>

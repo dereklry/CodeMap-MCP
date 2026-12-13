@@ -1,0 +1,989 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CodeMap · 逻辑变更</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --ink:#1f2430; --muted:#6b7280; --line:#e5e7eb;
+    --accent:#2563eb; --accent-2:#eff6ff; --warn:#b45309; --ok:#047857; --bad:#b91c1c;
+    --mono:ui-monospace,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,"Segoe UI",system-ui,"Microsoft YaHei",sans-serif}
+  header{background:var(--card);border-bottom:1px solid var(--line);padding:16px 24px}
+  h1{margin:0 0 4px;font-size:19px}
+  .sub{color:var(--muted);font-size:13px}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{display:grid;grid-template-columns:360px minmax(0,1fr);gap:18px;max-width:1320px;margin:0 auto;padding:18px 24px 60px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px}
+  .banner{margin:0 24px;padding:9px 14px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:9px;font-size:13px}
+  .side{position:sticky;top:18px;align-self:start;max-height:calc(100vh - 36px);display:flex;flex-direction:column;overflow:hidden}
+  .side-head{padding:12px 14px;border-bottom:1px solid var(--line)}
+  .side-head input{width:100%;font:inherit;border:1px solid var(--line);border-radius:7px;padding:6px 9px}
+  .list{overflow:auto}
+  .item{padding:11px 14px;border-bottom:1px solid #f1f3f6;cursor:pointer;border-left:3px solid transparent}
+  .item:hover{background:#fafbfc}
+  .item.on{background:var(--accent-2);border-left-color:var(--accent)}
+  .item .l1{display:flex;align-items:center;gap:8px;margin-bottom:3px}
+  .cid{font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .it{font-weight:600;font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .item .l2{color:var(--muted);font-size:12px;margin-top:3px;font-family:var(--mono)}
+  .badge{border-radius:999px;padding:1px 8px;font-size:11.5px;background:#f3f4f6;color:#374151;white-space:nowrap}
+  .badge.draft{background:#eff6ff;color:#1d4ed8}
+  .badge.none{background:#fef3c7;color:var(--warn)}
+  .badge.ok{background:#ecfdf5;color:var(--ok)}
+  .badge.bad{background:#fef2f2;color:var(--bad)}
+  .detail{padding:18px 20px}
+  h2{margin:0 0 10px;font-size:17px;line-height:1.4}
+  .meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+  .sec{margin-bottom:18px}
+  .sec h3{margin:0 0 8px;font-size:13px;color:var(--muted);font-weight:600;letter-spacing:.02em}
+  .pills{display:flex;gap:8px;flex-wrap:wrap}
+  .pill{border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:12.5px;background:#fbfcfd}
+  .pill .k{font-family:var(--mono);color:var(--ink)}
+  .pill .t{color:var(--muted);font-size:11.5px;margin-left:6px}
+  .pill.miss{border-color:#fecaca;background:#fef2f2}
+  .pill.miss .t{color:var(--bad)}
+  .pill.keep{background:#f9fafb;color:#4b5563}
+  .ba{border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  .ba .row{display:grid;grid-template-columns:56px 1fr;gap:10px;padding:10px 13px}
+  .ba .row+.row{border-top:1px solid var(--line)}
+  .ba .tag{font-size:12px;color:var(--muted);font-family:var(--mono)}
+  .ba .now{background:#f0fdf4}
+  .ba .now .tag{color:var(--ok)}
+  .emptybox{border:1px dashed #d1d5db;border-radius:9px;padding:14px;color:var(--muted);font-size:13px;background:#fbfcfd}
+  .note{color:var(--muted);font-size:12px}
+  code{font-family:var(--mono);background:#f3f4f6;padding:1px 5px;border-radius:4px}
+  /* 实测区：一行一个改动单元，越界标红 */
+  .statline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:13px}
+  .units{border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  .upath{background:#f8fafc;border-top:1px solid #eef1f5;padding:6px 12px;font-family:var(--mono);font-size:12px;color:#374151}
+  .upath:first-child{border-top:0}
+  .urow{display:grid;grid-template-columns:minmax(100px,1fr) 84px 66px minmax(80px,.8fr) 70px minmax(0,1.3fr);gap:9px;align-items:baseline;padding:6px 12px;border-top:1px solid #f1f3f6;font-size:12.5px}
+  .urow .un{font-family:var(--mono);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .urow .uk{color:var(--muted);font-size:11.5px}
+  .urow .ud{font-family:var(--mono);font-size:11.5px;color:#374151}
+  .urow .uf{font-family:var(--mono);font-size:11px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .urow .ue{font-family:var(--mono);font-size:11px;color:var(--ok)}
+  .urow .uw{color:var(--warn);font-size:11.5px}
+  .urow.oos{background:#fef2f2;box-shadow:inset 3px 0 0 var(--bad)}
+  .urow.nt{background:#fff7ed;box-shadow:inset 3px 0 0 #ea580c}
+  .urow{cursor:pointer}
+  .urow:hover{background:#f8fafc}
+  .item.gapitem{background:#fbfcfd}
+  .item.gapitem .it{font-weight:500;color:#475569}
+  /* 六槽位卡：一句逻辑＝一条断言，三方对照 */
+  .slotcard{margin:0 12px 10px;border:1px solid #dbe3ee;border-radius:8px;background:#fbfdff;padding:10px 12px;font-size:12.5px}
+  .slotcard .slothead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+  .slotcard .tri{display:grid;grid-template-columns:46px minmax(0,1fr);gap:3px 8px}
+  .slotcard .tri .k{color:var(--muted);font-family:var(--mono);font-size:11.5px;padding-top:1px}
+  .slotcard .tri .v{color:var(--ink);line-height:1.5}
+  .slotcard .tri .v.chg{background:#fff7ed;border-radius:4px;padding:1px 5px;margin-left:-5px}
+  .slotcard .rest{color:var(--muted);font-size:11.5px;margin-top:7px}
+  /* 六格表：表头只出现一次「原来 / 声明 / 现在」，一格一行——不把三个词重复六遍 */
+  .slotcard .sg{display:grid;grid-template-columns:78px minmax(0,1.15fr) minmax(0,1fr) minmax(0,1.15fr);border-top:1px solid #e6ecf5}
+  .slotcard .sg>div{padding:5px 8px;border-bottom:1px solid #eef2f8;line-height:1.5;font-size:12px;color:var(--ink);overflow-wrap:anywhere}
+  .slotcard .sg>.th{font-size:11.5px;color:var(--muted);background:#f4f7fc;font-weight:600}
+  .slotcard .sg>.sn{font-family:var(--mono);font-size:11.5px;color:#4b5563;background:#fafbfd}
+  .slotcard .sg>.chg{background:#fff7ed}
+  .slotcard .six{display:grid;grid-template-columns:64px minmax(0,1fr);gap:3px 8px;margin-top:2px}
+  .slotcard .six .k{font-family:var(--mono);font-size:11.5px;color:#374151}
+  /* 故事层：一次提交 = N 条逻辑，每条一张卡；卡内「必读」摊开，其余折叠 */
+  .ledger{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:13px}
+  .story{border:1px solid var(--line);border-radius:10px;margin-bottom:12px;overflow:hidden;background:#fff}
+  .story>header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 12px;background:#f8fafc;border-bottom:1px solid #eef1f5}
+  .story .sk{font-family:var(--mono);font-size:11.5px;background:var(--accent);color:#fff;border-radius:5px;padding:1px 6px}
+  .story .st{font-weight:600;font-size:13.5px}
+  .story .claim{padding:8px 12px;color:#334155;font-size:12.5px;border-bottom:1px dashed #e8ecf2}
+  .story .cnt{padding:6px 12px;color:var(--muted);font-size:12px;font-family:var(--mono)}
+  .story.unan{border-color:#fecaca;background:#fffafa}
+  .story.unan>header{background:#fef2f2}
+  .fold{margin:0 12px 8px;border:1px solid var(--line);border-radius:7px;background:#fbfcfd;padding:5px 10px;font-size:12px;color:#374151;cursor:pointer}
+  .fold:hover{background:#f3f6fa}
+  .fold .n{font-family:var(--mono);color:var(--muted);margin-left:6px}
+  .rootline{font-size:11.5px;color:var(--muted);padding:4px 14px 8px}
+  /* 回审（step5）：声明逐条对实测。落空置顶加红，其余折叠 */
+  .audit{border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  .audit .ah{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 12px;font-size:13px;background:#f8fafc;border-bottom:1px solid #eef1f5}
+  .audit .ah.ok{background:#f0fdf4}
+  .audit .ah.bad{background:#fef2f2}
+  .crow{display:grid;grid-template-columns:20px 210px minmax(0,1fr);gap:10px;align-items:baseline;padding:6px 12px;border-top:1px solid #f1f3f6;font-size:12.5px}
+  .crow:first-of-type{border-top:0}
+  .crow .m{font-family:var(--mono);font-size:12px}
+  .crow.miss{background:#fffafa;box-shadow:inset 3px 0 0 var(--bad)}
+  .crow.miss .m{color:var(--bad)}
+  .crow.kept .m{color:var(--ok)}
+  .crow.unk .m{color:#a16207}
+  .crow .w{color:#475569;font-size:11.8px;line-height:1.5}
+  .crow .k{font-family:var(--mono);font-size:11.8px;color:var(--ink)}
+  /* 位置条（step12）：先说清"你看的是不是最新" */
+  .nowbar{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin:0 0 10px;padding:7px 11px;border-radius:8px;font-size:12.3px;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0}
+  .nowbar.live{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
+  .nowbar a{color:#1d4ed8;text-decoration:none;border-bottom:1px dashed #93c5fd}
+  .nowbar .n{font-family:var(--mono);font-size:11.8px}
+  /* 用户原话（step13）：摆在「要动」上面——先读人说的，再读我改的 */
+  .quote{border-left:3px solid #93c5fd;background:#f8fbff;border-radius:0 8px 8px 0;padding:9px 13px;margin:0 0 12px}
+  .quote .qh{font-size:11.5px;color:#1d4ed8;letter-spacing:.04em;margin-bottom:4px}
+  .quote .qb{font-size:13px;color:#0f172a;line-height:1.65;white-space:pre-wrap}
+  .quote .qn{margin-top:6px;font-size:12px;color:#64748b;border-top:1px dashed #dbeafe;padding-top:5px}
+  /* AI 提炼的需求（step15）：外发只带这一栏；原话仍逐字留在下面 */
+  .intentai{border-left:3px solid #10b981;background:#f0fdf4;border-radius:0 8px 8px 0;padding:9px 13px;margin:0 0 10px}
+  .intentai .ih{font-size:11.5px;color:#047857;letter-spacing:.04em;margin-bottom:4px}
+  .intentai .ib{font-size:13px;color:#064e3b;line-height:1.65;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<header>
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px">
+    <div>
+      <h1>CodeMap · 逻辑变更</h1>
+      <div class="sub" id="scope">正在读取…</div>
+      <div class="sub" style="margin-top:7px;display:flex;gap:8px;align-items:center">
+        <span>项目</span>
+        <select id="proj" style="font:inherit;border:1px solid var(--line);border-radius:7px;padding:4px 8px;background:#fff;max-width:360px"></select>
+      </div>
+    </div>
+    <div class="sub"><a href="/logic" id="latestLink" title="清掉锚，回到最新一条">↻ 最新</a> · <a href="/">项目目录</a> · <a href="/2d">2D 结构</a> · <a href="/eval">评价体系</a></div>
+  </div>
+</header>
+
+<div class="banner" id="banner">
+  <b>改前先落纸面，人确认即冻结；改后按声明归组。</b>纸面（几条故事 + 单元级断言）来自 <code>codemap logic plan --paper</code>，人 <code>logic confirm</code> 之后不许再改（改了哈希对不上，页面报「纸面被改过」）。实测用 <code>logic diff</code>，单元按声明的文件归到故事：<b>必读</b>＝语义真变了（敞开展示），<b>跟着改／新造物／文件级</b>默认折叠，<b>未归属</b>＝纸面里没有它，这才是真越界。没确认过纸面的账，一律不给验收结论。改完再用 <code>logic audit</code> 回审：纸面写一条，就核一条——<b>兑现／落空／无法判定</b>；纸面写了"不动"却动了，直接判不能交差。
+</div>
+
+<div class="wrap">
+  <div class="card side">
+    <div class="side-head">
+      <input type="text" id="q" placeholder="过滤：C-号 / 关键词" />
+    </div>
+    <div class="list" id="list"><div class="detail note">读取中…</div></div>
+  </div>
+  <div class="card detail" id="detail">
+    <div class="emptybox">左边选一条变更单。</div>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+let ITEMS = [];
+let SEL = null;
+let GROUPS = null;
+let AUDIT = null;
+let GAPS = null;
+let PROJECTS = [];
+let CUR_PROJECT = 0;
+
+/** 逻辑页所有跳转都带上当前项目：否则一切换项目/看历史，就掉回默认项目。 */
+function logicUrl(extra) {
+  const p = new URLSearchParams();
+  if (CUR_PROJECT) p.set('project', String(CUR_PROJECT));
+  for (const [k, v] of Object.entries(extra || {})) if (v != null && v !== '') p.set(k, String(v));
+  const s = p.toString();
+  return '/logic' + (s ? '?' + s : '');
+}
+
+const fmt = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace('T', ' ');
+  // 库里存 UTC；页面一律按本机时区显示（否则 12:02 的改动会显示成 04:02）
+  const p = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+};
+const el = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+
+function badge(text, cls) { return el('span', 'badge' + (cls ? ' ' + cls : ''), text); }
+
+const LEVEL = {
+  refactor: ['纯重构', 'ok'],
+  contract: ['契约变', 'draft'],
+  behavior: ['行为变', 'bad'],
+  dependency: ['依赖变', 'none'],
+};
+
+const ROLE = {
+  root: ['必读', 'bad'],
+  echo: ['跟着改', ''],
+  new: ['新造物', 'draft'],
+  passive: ['声明性', ''],
+  file: ['文件级', ''],
+  unknown: ['判不了', 'none'],
+};
+
+/** 这个单元/槽位在纸面上有没有单独声明。没有就如实写"没写"，别假装没人签。 */
+function claimFor(file, unit, slot) {
+  const list = (SEL && SEL.claims) || [];
+  const mine = list.filter((c) => c.path === file && (c.unit || null) === (unit || null));
+  const hit = mine.find((c) => c.slot === slot) || mine.find((c) => !c.slot);
+  return hit ? hit.text : null;
+}
+
+/* 只分析代码：md/json 这些没有函数和分支，拿它们算六格是假精度，页面一律不当单元 */
+const CODE_EXT = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.py', '.html', '.htm'];
+const isCode = (p) => CODE_EXT.some((x) => String(p || '').toLowerCase().endsWith(x));
+const codeOf = (list) => (list || []).filter((u) => isCode(u.path));
+
+/**
+ * 点单元行 → 展开六槽位卡。有 base 就给三方对照（原来/声明/现在），
+ * 没有 base（或 base 里没有这个符号）就只给现状，并写明为什么。
+ */
+async function toggleSlots(row, file, unit, opts) {
+  const next = row.nextElementSibling;
+  if (next && next.classList && next.classList.contains('slotcard')) {
+    next.remove();
+    return;
+  }
+  const base = (opts && opts.base) || (SEL && SEL.scopeStat && SEL.scopeStat.base) || (SEL && SEL.baseCommit) || '';
+  const headSha = (opts && opts.head) || (SEL && SEL.scopeStat && SEL.scopeStat.head) || (SEL && SEL.commitSha) || '';
+  // 追认单没有声明：卡片上那一列要写出原因，不能跟"没写这一格"混为一谈
+  const noDecl = !!(SEL && (SEL.retro || SEL.gap));
+  const q = new URLSearchParams({ path: file });
+  if (unit) q.set('unit', unit);
+  if (base) q.set('base', base);
+  if (headSha) q.set('head', headSha);
+  const box = el('div', 'slotcard', '读取六槽位…');
+  row.after(box);
+  let r;
+  try {
+    r = await fetch('/api/logic/slots?' + q).then((x) => x.json());
+  } catch (e) {
+    box.textContent = '取槽位失败（服务没起来？）';
+    return;
+  }
+  box.innerHTML = '';
+  if (!r.ok) {
+    box.appendChild(el('div', 'note', r.hint || '取不到这个单元的槽位'));
+    return;
+  }
+  const d = r.data;
+  const head = el('div', 'slothead');
+  head.appendChild(el('b', '', file + (unit ? '#' + unit : '（文件级）')));
+  if (d.level) {
+    const [txt, cls] = LEVEL[d.level] || [d.level, ''];
+    head.appendChild(badge(txt + ' · ' + d.level, cls));
+  }
+  head.appendChild(
+    el(
+      'span',
+      'note',
+      '现在取 ' +
+        (headSha ? headSha.slice(0, 8) : '工作区') +
+        (d.after ? ' · 行 ' + d.after.start + '-' + d.after.end + ' ｜ hash ' + d.after.bodyHash : ' · 取不到（' + (d.note || '未知原因') + '）'),
+    ),
+  );
+  box.appendChild(head);
+
+  if (!d.before) box.appendChild(el('div', 'note', d.note || '原来：base 里没有这个文件/符号（新造物），下面「原来」列一律 —。'));
+  else if (!d.after) box.appendChild(el('div', 'note', '「现在」取不到：' + (d.note || '未知原因') + '。现在列一律 —，别当成"没变"。'));
+  else if (!d.changed.length) box.appendChild(el('div', 'note', '六格全同 —— 这段代码改了写法，但逻辑断言没变（refactor）。'));
+  if (noDecl) box.appendChild(el('div', 'note', '声明：这条没有纸面（追认单 / 未入账提交），事后不补，声明列一律 —。'));
+
+  // 六格一律按「原来 / 声明 / 现在」摆，没变的不删——删掉就等于人看不见"这格原来是什么"
+  const after = d.after ? new Map(d.after.slots.map((s) => [s.slot, s])) : null;
+  const before = d.before ? new Map(d.before.slots.map((s) => [s.slot, s])) : null;
+  const SLOTS = ['purpose', 'input', 'output', 'guard', 'depends', 'invariant'];
+  const moved = [];
+  const still = [];
+  for (const slot of SLOTS) {
+    const a = after ? after.get(slot) : undefined;
+    const b = before ? before.get(slot) : undefined;
+    const rec = {
+      slot,
+      before: b ? b.text : null,
+      after: a ? a.text : null,
+      decl: claimFor(file, unit || null, slot),
+    };
+    if (!before || !after || !b || b.text !== (a ? a.text : '')) moved.push(rec);
+    else still.push(rec);
+  }
+  // 一张表：表头写一次「槽位 / 原来 / 声明 / 现在」，六格各一行。
+  // 之前每格都重复三行标签，六格就是十八行——同一个词出现六遍，人只会觉得吵。
+  const rowsAll = moved.concat(still);
+  const grid = el('div', 'sg');
+  for (const t of ['槽位', '原来', '声明', '现在']) grid.appendChild(el('div', 'th', t));
+  for (const c of rowsAll) {
+    const hot = moved.includes(c);
+    grid.appendChild(el('div', 'sn', c.slot));
+    grid.appendChild(el('div', '', c.before || '—'));
+    grid.appendChild(el('div', '', c.decl || '—'));
+    grid.appendChild(el('div', hot ? 'chg' : '', c.after || '—'));
+  }
+  box.appendChild(grid);
+  if (!noDecl && rowsAll.some((c) => !c.decl))
+    box.appendChild(el('div', 'rest', '声明栏 —：纸面这一格没写。空着代表没写，不代表没变。'));
+  if (d.changed.length) box.appendChild(el('div', 'rest', '动了 ' + d.changed.map((c) => c.slot).join(', ') + '。'));
+}
+
+/** 一行单元。为什么归这一类直接写在行里（不给人猜）；声明状态也写在行里。 */
+function unitRow(u) {
+  const nt = !!u.inNotTouch;
+  const row = el('div', 'urow' + (u.outOfScope ? ' oos' : '') + (nt ? ' nt' : ''));
+  row.dataset.key = u.path + (u.unit ? '#' + u.unit : '');
+  row.title = '点开看六槽位（原来 / 声明 / 现在）';
+  row.appendChild(el('span', 'un', u.unit || '(文件级)'));
+  const lv = u.level ? (LEVEL[u.level] || [u.level])[0] : (ROLE[u.role] || [u.role])[0];
+  row.appendChild(el('span', 'uk', lv + (u.outOfScope ? ' · 声明外' : '') + (nt ? ' · 撞不动' : '')));
+  row.appendChild(el('span', 'ud', '+' + u.linesAdded + ' −' + u.linesRemoved));
+  const base = u.path.split('/').pop() || u.path;
+  const fp = el('span', 'uf', base);
+  fp.title = u.path;
+  row.appendChild(fp);
+  row.appendChild(el('span', 'ue', u.claimed && u.claimed.length ? '声明 ' + u.claimed.length + ' 格' : ''));
+  row.appendChild(el('span', 'uw', u.why || ''));
+  row.addEventListener('click', () => toggleSlots(row, u.path, u.unit));
+  return row;
+}
+
+/** 折叠组：默认收起。34 个新造物不该占 34 行。 */
+function foldGroup(role, list) {
+  const box = el('div');
+  const btn = el('div', 'fold', (ROLE[role] || [role])[0] + ' ' + list.length);
+  const mark = el('span', 'n', '▸');
+  btn.appendChild(mark);
+  const body = el('div');
+  body.style.display = 'none';
+  for (const u of list) body.appendChild(unitRow(u));
+  btn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const open = body.style.display !== 'none';
+    body.style.display = open ? 'none' : '';
+    mark.textContent = open ? '▸' : '▾';
+  });
+  box.appendChild(btn);
+  box.appendChild(body);
+  return box;
+}
+
+function levelBits(b) {
+  const z = { refactor: '纯重构', contract: '契约变', behavior: '行为变', dependency: '依赖变' };
+  return Object.keys(z)
+    .filter((k) => b.levels && b.levels[k])
+    .map((k) => z[k] + ' ' + b.levels[k])
+    .join(' · ');
+}
+
+function storyCard(b, unassigned) {
+  const card = el('div', 'story' + (unassigned ? ' unan' : ''));
+  const head = el('header');
+  if (!unassigned && b.key && b.key !== '·') head.appendChild(el('span', 'sk', '故事 ' + b.key));
+  head.appendChild(el('span', 'st', b.title));
+  const bits = [b.units.length + ' 单元'];
+  const lb = levelBits(b);
+  if (lb) bits.push(lb);
+  if (b.oos) bits.push('声明外 ' + b.oos);
+  head.appendChild(el('span', 'note', bits.join(' · ')));
+  card.appendChild(head);
+  card.appendChild(
+    el('div', 'claim' + (b.claim ? '' : ' note'), b.claim || '（这条故事没写 before→after：只说动了什么，没说改成什么）'),
+  );
+
+  const roots = b.units.filter((u) => u.role === 'root');
+  if (b.units.length && !roots.length) {
+    card.appendChild(el('div', 'rootline', '没有改语义的单元：这条故事只动了写法或范围。'));
+  }
+  for (const u of roots) card.appendChild(unitRow(u));
+  for (const role of ['new', 'echo', 'passive', 'file', 'unknown']) {
+    const list = b.units.filter((u) => u.role === role);
+    if (list.length) card.appendChild(foldGroup(role, list));
+  }
+  return card;
+}
+
+/** 总账：一屏之内说完"这次改了多少、必读几个、越界几个"。 */
+function ledgerLine(it) {
+  const g = GROUPS;
+  const s = it.scopeStat || {};
+  const wrap = el('div');
+  const line = el('div', 'ledger');
+  const units = g ? g.totals.units : it.units.length;
+  const filesN = g ? g.totals.files : (s.files ?? new Set(it.units.map((u) => u.path)).size);
+  const head = (g ? g.totals.stories + ' 条故事 ｜ ' : '') + filesN + ' 文件 · ' + units + ' 单元';
+  line.appendChild(el('b', '', head));
+  const all = g ? [...g.stories.flatMap((b) => b.units), ...g.unassigned] : [];
+  if (g) {
+    const c = (r) => all.filter((u) => u.role === r).length;
+    for (const r of ['root', 'echo', 'new', 'passive', 'file', 'unknown']) {
+      const n = c(r);
+      if (n) line.appendChild(badge((ROLE[r] || [r])[0] + ' ' + n, r === 'root' ? 'bad' : (ROLE[r] || [])[1] || ''));
+    }
+    if (g.unassigned.length) line.appendChild(badge('未归属 ' + g.unassigned.length, 'bad'));
+  } else {
+    line.appendChild(badge('归组中…', ''));
+  }
+  if (s.declaredUntouched) line.appendChild(badge('声明了却没动 ' + s.declaredUntouched, 'none'));
+  if (g && g.totals.others) line.appendChild(badge('非代码文件 ' + g.totals.others, 'none'));
+  // 追认单：声明空着时"没越界"和"没法判"是两回事，不给数字
+  if (it.retro) line.appendChild(badge('越界未判定（没有声明）', 'none'));
+  wrap.appendChild(line);
+  if (g && g.totals.others)
+    wrap.appendChild(el('div', 'note', '非代码文件（不计逻辑单元、不进越界账）：' + g.others.map((o) => o.path + ' +' + o.linesAdded + ' −' + o.linesRemoved).join(' · ')));
+  for (const w of (g && g.warnings) || []) wrap.appendChild(el('div', 'note', '⚠ ' + w));
+  return wrap;
+}
+
+/** 追认单的实测：按文件平铺，不归组（归组会把它们全塞进"未归属"，那是最误导的一张图） */
+function retroUnits(it) {
+  const box = el('div', 'units');
+  const list = codeOf(it.units);
+  const other = (it.units || []).filter((u) => !isCode(u.path));
+  let cur = null;
+  for (const u of list) {
+    if (u.path !== cur) {
+      cur = u.path;
+      box.appendChild(el('div', 'upath', u.path));
+    }
+    const r = el('div', 'crow');
+    r.appendChild(el('span', 'm', u.kind === 'comment-only' ? '·' : '●'));
+    r.appendChild(el('span', 'k', u.unit || '@文件'));
+    r.appendChild(el('span', 'w', (u.why ? u.why + ' · ' : '') + '+' + u.linesAdded + ' −' + u.linesRemoved));
+    // 追认单也得能点开三方：原来取父提交、现在取这条提交，"声明"一栏明写"当时没写、事后不补"
+    r.title = '点开看六槽位（原来 / 声明 / 现在）';
+    r.style.cursor = 'pointer';
+    r.addEventListener('click', () => toggleSlots(r, u.path, u.unit, { base: it.baseCommit || '', head: it.commitSha || '' }));
+    box.appendChild(r);
+  }
+  if (other.length)
+    box.appendChild(el('div', 'note', '另有 ' + other.length + ' 个非代码文件（不计逻辑单元）：' + other.map((u) => u.path + ' +' + u.linesAdded + ' −' + u.linesRemoved).join(' · ')));
+  return box;
+}
+
+function storiesBlock(it) {  const host = el('div');
+  if (!GROUPS) {
+    host.appendChild(el('div', 'emptybox', '正在按纸面归组…'));
+    return host;
+  }
+  for (const b of GROUPS.stories) host.appendChild(storyCard(b, false));
+  if (GROUPS.unassigned.length) {
+    host.appendChild(
+      storyCard(
+        {
+          key: '·',
+          title: '未归属（纸面外，真越界）',
+          claim: '这些单元不在任何一条故事的 touch 里：要么声明漏了，要么这次改动碰了不该碰的。',
+          units: GROUPS.unassigned,
+          levels: {},
+          oos: GROUPS.unassigned.filter((u) => u.outOfScope).length,
+        },
+        true,
+      ),
+    );
+  }
+  return host;
+}
+
+function statusBadge(it) {
+  if (it.retro) return badge('追认', 'none');
+  if (!it.hasPlan) return badge('未声明', 'none');
+  const map = { draft: ['未确认', 'none'], confirmed: ['已签纸面', 'draft'], applied: ['已实测', 'ok'], verified: ['已验收', 'ok'], abandoned: ['已放弃', ''] };
+  const [t, c] = map[it.status] || ['已声明', 'draft'];
+  return badge(t, c);
+}
+
+function pill(u, isKeep) {
+  const miss = u.kind === 'unresolved';
+  const p = el('div', 'pill' + (miss ? ' miss' : '') + (isKeep ? ' keep' : ''));
+  p.appendChild(el('span', 'k', u.name));
+  const t = miss ? '库里没找到' : u.kind + ' · ' + u.units + ' 单元';
+  p.appendChild(el('span', 't', t));
+  return p;
+}
+
+/** 时间戳：账本存 UTC（…T12:15:49.209Z），未入账提交给的是本地时间（… 17:33）。
+ *  这两串直接比大小会把 20:15 的账排到 17:33 后面——一律解析成毫秒再排，解析不了退回 0。 */
+function ts(v) {
+  const s = String(v ?? '')
+    .trim()
+    .replace(' ', 'T');
+  const t = Date.parse(s);
+  return Number.isNaN(t) ? 0 : t;
+}
+
+/** 时间线＝账本行 + 没入账的代码提交，按真实时间倒序。只列账本，会让"当时没建单的那几步"凭空消失 */
+function allRows() {
+  const rows = ITEMS.map((it) => ({ at: it.at, it }));
+  for (const g of (GAPS && GAPS.code) || []) rows.push({ at: g.at, it: { gap: true, sha: g.sha, at: g.at, intent: g.subject } });
+  rows.sort((a, b) => ts(b.at) - ts(a.at) || String(b.at).localeCompare(String(a.at)));
+  return rows;
+}
+
+/** 时间线第一行＝"最新"。无参数刷新就落在这里，所以它必须是"最近发生的事"，不是"最新一条账"。 */
+function newest() {
+  const r = allRows()[0];
+  return r ? r.it : null;
+}
+
+function isNewest(sel) {
+  const n = newest();
+  if (!n || !sel) return false;
+  return n.gap ? sel.gap && sel.sha === n.sha : !sel.gap && sel.id === n.id;
+}
+
+/** "最新"的短标签：C-72 / 82fbd66 / — */
+function newestLabel() {
+  const n = newest();
+  return n ? (n.gap ? n.sha.slice(0, 8) : 'C-' + n.id) : '—';
+}
+
+function renderList() {
+  const host = $('#list');
+  host.innerHTML = '';
+  const q = ($('#q').value || '').trim().toLowerCase();
+  const rows = allRows();
+  const shown = rows.filter(({ it }) => {
+    if (!q) return true;
+    return ('c-' + it.id).includes(q) || String(it.sha || '').toLowerCase().includes(q) || (it.intent || '').toLowerCase().includes(q) || (it.summary || '').toLowerCase().includes(q);
+  });
+  if (!shown.length) {
+    host.appendChild(el('div', 'detail note', rows.length ? '没有匹配的变更单。' : '还没有变更单。'));
+    return;
+  }
+  for (const { it } of shown) {
+    const on = SEL && ((it.gap && SEL.sha === it.sha) || (!it.gap && SEL.id === it.id));
+    const d = el('div', 'item' + (on ? ' on' : '') + (it.gap ? ' gapitem' : ''));
+    const l1 = el('div', 'l1');
+    l1.appendChild(el('span', 'cid', it.gap ? it.sha.slice(0, 7) : 'C-' + it.id));
+    l1.appendChild(it.gap ? badge('未入账', 'none') : statusBadge(it));
+    d.appendChild(l1);
+    d.appendChild(el('div', 'it', it.intent || '（无意图）'));
+    const bits = [];
+    if (it.gap) {
+      bits.push('没建单 · 点开现算实测');
+    } else if (it.retro) {
+      bits.push('追认单 · 无声明');
+      const n = codeOf(it.units).length || it.unitCount || 0;
+      if (n) bits.push('实测 ' + n);
+    } else if (it.hasPlan) {
+      bits.push('要动 ' + it.declaredTouch.length);
+      if (it.declaredNotTouch.length) bits.push('不动 ' + it.declaredNotTouch.length);
+      const cu = codeOf(it.units);
+      if (cu.length || it.unitCount) {
+        // 有实测才敢报越界数；没实测就写"未实测"，不写 0
+        const n = cu.length || it.unitCount;
+        const oos = cu.length ? cu.filter((u) => u.outOfScope).length : it.oosCount;
+        bits.push('实测 ' + n + (oos ? ' · 越界 ' + oos : ''));
+      } else {
+        bits.push('未实测');
+      }
+    } else {
+      bits.push('v7 之前的老账');
+    }
+    d.appendChild(el('div', 'l2', bits.join(' · ')));
+    d.addEventListener('click', () => (it.gap ? selectGap(it.sha) : select(it.id)));
+    host.appendChild(d);
+  }
+}
+
+/** 追认：没入账的提交，现场算一次实测（不落库）。只给"改了什么"，不给验收。 */
+async function selectGap(sha) {
+  const r = await fetch('/api/logic/peek?sha=' + encodeURIComponent(sha)).then((x) => x.json());
+  const d = r.ok ? r.data : null;
+  SEL = { gap: true, sha, intent: d ? d.subject : null, peek: d, err: r.ok ? null : r.hint || r.reason };
+  GROUPS = null;
+  AUDIT = null;
+  // 锚只服务"分享历史"：看的就是最新那条时，地址保持干净，刷新才跟得上新提交
+  history.replaceState(null, '', isNewest(SEL) ? logicUrl() : logicUrl({ sha: sha.slice(0, 40) }));
+  renderList();
+  renderDetail();
+}
+
+function renderGapDetail(it) {
+  const host = $('#detail');
+  host.innerHTML = '';
+  const p = it.peek;
+  host.appendChild(nowBar(it));
+  host.appendChild(el('h2', '', it.intent || '（无提交说明）'));
+  const meta = el('div', 'meta');
+  meta.appendChild(el('span', 'cid', it.sha.slice(0, 8)));
+  meta.appendChild(badge('未入账（没有纸面）', 'none'));
+  meta.appendChild(el('span', 'note', '追认：只有实测，没有声明'));
+  host.appendChild(meta);
+  if (!p) {
+    host.appendChild(el('div', 'emptybox', '算不出来：' + (it.err || '未知原因')));
+    return;
+  }
+  host.appendChild(el('div', 'note', '提交时间 ' + fmt(p.at) + (p.parent ? ' ｜ 从 ' + p.parent + ' 到这条' : ' ｜ 首个提交（整份新增）')));
+  const line = el('div', 'statline');
+  line.appendChild(el('b', '', p.totals.files + ' 文件 · ' + p.totals.units + ' 单元'));
+  line.appendChild(badge('+' + p.totals.added, 'ok'));
+  line.appendChild(badge('−' + p.totals.removed, 'bad'));
+  if (p.totals.others) line.appendChild(badge('非代码文件 ' + p.totals.others, 'none'));
+  host.appendChild(line);
+
+  const box = el('div', 'units');
+  let curPath = null;
+  for (const u of p.units) {
+    if (u.path !== curPath) {
+      curPath = u.path;
+      box.appendChild(el('div', 'upath', u.path));
+    }
+    const r = el('div', 'crow');
+    r.appendChild(el('span', 'm', u.kind === 'comment-only' ? '·' : '●'));
+    r.appendChild(el('span', 'k', u.unit || '@文件'));
+    r.appendChild(el('span', 'w', (u.kind === 'new' ? '新造物 · ' : '') + '+' + u.added + ' −' + u.removed + (u.why ? ' · ' + u.why : '')));
+    // 没入账的提交也能点开：原来取父提交、现在取这条提交；声明一栏写"没有纸面"
+    r.title = '点开看六槽位（原来 / 声明 / 现在）';
+    r.style.cursor = 'pointer';
+    r.addEventListener('click', () => toggleSlots(r, u.path, u.unit, { base: p.base || '', head: p.sha || '' }));
+    box.appendChild(r);
+  }
+  host.appendChild(section('实测（现场算的，没落库）', box));
+  if ((p.others || []).length)
+    host.appendChild(el('div', 'note', '另有 ' + p.others.length + ' 个非代码文件（不计逻辑单元）：' + p.others.map((o) => o.path + ' +' + o.added + ' −' + o.removed).join(' · ')));
+  host.appendChild(
+    el('div', 'note', '这条提交没建过单，所以没有"原来是什么逻辑"可比——纸面只能改前写，事后补的就是追认。要看现行账本，点左边带 C- 号的条目。'),
+  );
+}
+
+// ---- 回审（step5）：把纸面的每条断言对到实测上 ----
+const VERDICT = { ok: ['可交差', 'ok'], review: ['要看一眼', 'none'], blocked: ['不能交差', 'bad'] };
+const CMARK = { kept: ['✔', 'kept'], missed: ['✖', 'miss'], unknown: ['？', 'unk'] };
+
+function auditHead(a) {
+  const [zh, cls] = VERDICT[a.verdict] || ['?', ''];
+  const t = a.totals;
+  const h = el('div', 'ah ' + (cls === 'bad' ? 'bad' : cls === 'ok' ? 'ok' : ''));
+  h.appendChild(badge('回审 · ' + zh, cls));
+  h.appendChild(el('span', '', '声明 ' + t.claims + ' 条 → 兑现 ' + t.kept + ' · 落空 ' + t.missed + ' · 无法判定 ' + t.unknown));
+  if (t.unclaimed) h.appendChild(badge('没写在纸面上 ' + t.unclaimed + ' 处', 'none'));
+  return h;
+}
+
+function claimRow(c) {
+  const [m, cls] = CMARK[c.verdict];
+  const r = el('div', 'crow ' + cls);
+  r.appendChild(el('span', 'm', m));
+  const k = el('span', 'k', c.claim.path.split('/').pop() + (c.claim.unit ? '#' + c.claim.unit : '') + (c.claim.slot ? ':' + c.claim.slot : ''));
+  r.appendChild(k);
+  r.appendChild(el('span', 'w', c.why + (c.claim.text ? ' ｜声明原文：' + c.claim.text : '')));
+  return r;
+}
+
+/** 回审里的折叠：跟故事卡一样带 ▸/▾，别让人对着一个没箭头的标题猜能不能点 */
+function auditFold(title, rows, open) {
+  const box = el('div');
+  const btn = el('div', 'fold', title);
+  const mark = el('span', 'n', open ? '▾' : '▸');
+  btn.appendChild(mark);
+  const body = el('div');
+  body.style.display = open ? '' : 'none';
+  rows.forEach((r) => body.appendChild(r));
+  btn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const isOpen = body.style.display !== 'none';
+    body.style.display = isOpen ? 'none' : '';
+    mark.textContent = isOpen ? '▸' : '▾';
+  });
+  box.appendChild(btn);
+  box.appendChild(body);
+  return box;
+}
+
+function unclaimedRow(u) {
+  const r = el('div', 'crow' + (u.inNotTouch ? ' miss' : ''));
+  r.appendChild(el('span', 'm', u.inNotTouch ? '‼' : '●'));
+  r.appendChild(el('span', 'k', u.path.split('/').pop() + (u.unit ? '#' + u.unit : '')));
+  const w = el('span', 'w', (u.level || '纯重构') + '（动了 ' + (u.changedSlots || []).join(', ') + '）');
+  if (u.inNotTouch) {
+    w.textContent = '撞了「不动」清单 · ' + w.textContent;
+  }
+  r.appendChild(w);
+  return r;
+}
+
+function auditBlock(a) {
+  const box = el('div', 'audit');
+  box.appendChild(auditHead(a));
+  // 落空置顶：这是唯一需要立刻动手的一类；兑现默认收起，否则一堆 ✔ 把落空压下去
+  for (const v of ['missed', 'kept', 'unknown']) {
+    const list = (a.claims || []).filter((c) => c.verdict === v);
+    if (!list.length) continue;
+    const title = (v === 'missed' ? '落空（声明说改，实测没改）' : v === 'kept' ? '兑现' : '无法判定') + ' ' + list.length;
+    box.appendChild(auditFold(title, list.map(claimRow), v === 'missed' || list.length <= 3));
+  }
+  if (a.unclaimed && a.unclaimed.length) {
+    // 未声明变化默认摊开：这是人最该追问的一类（"我没让它动这儿"），超过 10 条才收
+    box.appendChild(auditFold('没写在纸面上的语义变化 ' + a.unclaimed.length, a.unclaimed.map(unclaimedRow), a.unclaimed.length <= 10));
+  }
+  return box;
+}
+
+function section(title, node, node2) {
+  const s = el('div', 'sec');
+  s.appendChild(el('h3', '', title));
+  s.appendChild(node);
+  if (node2) s.appendChild(node2);
+  return s;
+}
+
+/** 用户原话：没有就整块不出现（旧账别摆空框），有就逐字给，下面跟一句核对结论。 */
+function quoteBox(it) {
+  if (!it || !it.quote) return null;
+  const box = el('div', 'quote');
+  box.appendChild(el('div', 'qh', '你说（原话，逐字）'));
+  box.appendChild(el('div', 'qb', it.quote));
+  if (it.quoteNote) box.appendChild(el('div', 'qn', '核对：' + it.quoteNote));
+  return box;
+}
+
+/** 提炼版：只讲这次改代码的部分。外发只带它，原话留在本机核对。 */
+function intentAiBox(it) {
+  if (!it || !it.intentAi) return null;
+  const box = el('div', 'intentai');
+  box.appendChild(el('div', 'ih', '需求（AI 从原话提炼 · 外发只带这段）'));
+  box.appendChild(el('div', 'ib', it.intentAi));
+  return box;
+}
+
+/** 位置条：先说清"你看的是最新还是历史"，再谈内容——省得刷新后以为页面没更新。 */
+function nowBar(sel) {
+  const n = newest();
+  const live = isNewest(sel);
+  const bar = el('div', 'nowbar' + (live ? ' live' : ''));
+  if (live) {
+    bar.appendChild(el('b', '', '● 最新一条'));
+    bar.appendChild(el('span', '', '刷新就停在这里（地址不带锚，新的提交会自动顶上来）'));
+    return bar;
+  }
+  bar.appendChild(el('b', '', '你正在看历史'));
+  if (n) {
+    bar.appendChild(el('span', 'n', '最新是 ' + newestLabel() + (n.intent ? ' · ' + n.intent : '')));
+    const a = el('a', '', '回最新');
+    a.href = logicUrl();
+    bar.appendChild(a);
+  }
+  return bar;
+}
+
+function renderDetail() {
+  const host = $('#detail');
+  host.innerHTML = '';
+  const it = SEL;
+  if (!it) return;
+  if (it.gap) return void renderGapDetail(it);
+
+  host.appendChild(nowBar(it));
+  host.appendChild(el('h2', '', (it.intent || '（无意图）')));
+  const meta = el('div', 'meta');
+  meta.appendChild(el('span', 'cid', 'C-' + it.id));
+  meta.appendChild(statusBadge(it));
+  if (it.confirmedAt) {
+    meta.appendChild(badge('纸面冻结 ' + fmt(it.confirmedAt).slice(5), 'ok'));
+    if (it.frozenIntact === false) meta.appendChild(badge('⚠ 纸面被改过（哈希不符）', 'bad'));
+  } else if (it.hasPlan) {
+    meta.appendChild(badge('纸面未确认', 'none'));
+  }
+  if (it.baseCommit) meta.appendChild(badge('声明基准 ' + it.baseCommit.slice(0, 8), ''));
+  if (it.commitSha) meta.appendChild(badge('实测到 ' + it.commitSha.slice(0, 8), 'ok'));
+  if (it.aiAgent) {
+    const ver = it.aiAgentVersion ? ' ' + it.aiAgentVersion : '';
+    const key = it.aiAgentKey ? ' [' + it.aiAgentKey + ']' : '';
+    meta.appendChild(badge('agent ' + it.aiAgent + ver + key, ''));
+  }
+  if (it.aiModel) meta.appendChild(badge('模型 ' + it.aiModel + (it.aiEffort ? ' · ' + it.aiEffort : ''), ''));
+  if (it.aiSource) meta.appendChild(badge('来源 ' + it.aiSource, ''));
+  if (AUDIT && it.units.length) {
+    const [zh, cls] = VERDICT[AUDIT.verdict] || ['?', ''];
+    meta.appendChild(badge('回审 ' + zh, cls));
+  }
+  meta.appendChild(el('span', 'note', fmt(it.at)));
+  host.appendChild(meta);
+
+  // 原话紧贴在「要动」上面：先读人说的，再读我要动的
+  const ab = intentAiBox(it);
+  if (ab) host.appendChild(ab);
+  const qb = quoteBox(it);
+  if (qb) host.appendChild(qb);
+
+  if (!it.hasPlan) {
+    host.appendChild(
+      section(
+        '说明',
+        el(
+          'div',
+          'emptybox',
+          it.retro
+            ? '追认单：这段改动发生在记账之前，没有"改前想改什么"可比。下面的实测是 git 算出来的（是真的），但越界不判——声明空着的时候，"没越界"和"没法判"是两回事，这里一律写"未判定"。'
+            : '这条变更记于 v7 之前：只记了意图和涉及的元素，没有声明「要动/不动」。界面上只能显示“未声明”，不能显示“无越界”。',
+        ),
+      ),
+    );
+  } else {
+    const touch = el('div', 'pills');
+    it.resolvedTouch.forEach((u) => touch.appendChild(pill(u, false)));
+    host.appendChild(section('要动（' + it.resolvedTouch.length + '）', touch));
+
+    if (it.resolvedNotTouch.length) {
+      const keep = el('div', 'pills');
+      it.resolvedNotTouch.forEach((u) => keep.appendChild(pill(u, true)));
+      host.appendChild(section('不动（' + it.resolvedNotTouch.length + '）——碰了就是越界', keep));
+    }
+
+    const ba = el('div', 'ba');
+    const r1 = el('div', 'row');
+    r1.appendChild(el('span', 'tag', '原来'));
+    r1.appendChild(el('span', '', it.planBefore || '（未写）'));
+    ba.appendChild(r1);
+    const r2 = el('div', 'row now');
+    r2.appendChild(el('span', 'tag', '现在'));
+    r2.appendChild(el('span', '', it.planAfter || '（未写）'));
+    ba.appendChild(r2);
+    host.appendChild(section('预期行为变化', ba));
+  }
+
+  if (it.elements.length) {
+    const els = el('div', 'pills');
+    for (const e of it.elements) {
+      const p = el('div', 'pill');
+      p.appendChild(el('span', 'k', 'E-' + e.eid));
+      p.appendChild(el('span', 't', (e.name || '') + (e.type ? ' · ' + e.type : '')));
+      els.appendChild(p);
+    }
+    host.appendChild(section('涉及元素（' + it.elements.length + '）', els));
+  }
+
+  // ---- 实测（step4）：先总账，再按故事分卡。必读摊开，其余折叠 ----
+  if (it.units.length) {
+    if (it.retro) {
+      // 追认单没有故事可归：归组会把全部单元塞进"未归属"，那是最误导的一张图。
+      // 就按文件平铺，跟"改了什么"一一对应。
+      host.appendChild(section('实测（追认：git 算的，没有声明）', retroUnits(it)));
+      host.appendChild(
+        el('div', 'note', '追认单不判越界、不给验收：声明空着时，"没越界"和"没法判"是两回事。要逐格看语义，点单元行。'),
+      );
+    } else {
+      host.appendChild(section('实测（diff）', ledgerLine(it), storiesBlock(it)));
+      host.appendChild(
+        el('div', 'note', '点任意单元行 → 展开六槽位（原来 / 声明 / 现在）。「声明」取自纸面的单元级断言，没写就是空——空着代表没写，不代表没变。'),
+      );
+    }
+    if (AUDIT && !it.retro) {
+      host.appendChild(section('回审（声明 → 实测）：每条断言对得上吗', auditBlock(AUDIT)));
+      host.appendChild(
+        el('div', 'note', '只机械对照：声明写的那一格里，实测有没有变；新造物只核「那格有没有内容」，措辞对不对要人读。故事里那句散文不参与判定——用字符串猜语义是假精度。'),
+      );
+    }
+  } else {
+    const stat = el('div', 'emptybox', '尚无实测。越界 = 实测单元 − 声明单元，要等 diff 跑过才有——这里绝不显示"越界 0"。跑法：codemap logic diff --change ' + it.id + ' --base <起点> --head <终点> --apply');
+    host.appendChild(section('实测（diff）', stat));
+  }
+
+  host.appendChild(
+    el('div', 'note', '账本外发件：docs/logic/C-' + String(it.id).padStart(3, '0') + '.json（归档时写，随代码提交；导入别的机器用 codemap logic import） ｜ 接口：/api/logic/changes、/api/logic/change?id=、/api/logic/groups?change=、/api/logic/slots ｜ 命令：codemap logic plan / confirm / diff / check / slots / group'),
+  );
+
+  // 便于截图与分享：?open=路径#符号 直接展开那一格（若被折叠，先把它所属的折叠组打开）
+  const want = new URLSearchParams(location.search).get('open');
+  if (want) {
+    const target = [...host.querySelectorAll('.urow')].find((r) => r.dataset.key === want);
+    if (target) {
+      let p = target.parentElement;
+      while (p && p !== host) {
+        const prev = p.previousElementSibling;
+        if (prev && prev.classList && prev.classList.contains('fold')) {
+          prev.click();
+          break;
+        }
+        p = p.parentElement;
+      }
+      target.click();
+    }
+  }
+}
+
+async function select(id) {
+  const keep = new URLSearchParams(location.search).get('open');
+  const [rc, rg, ra] = await Promise.all([
+    fetch('/api/logic/change?id=' + id).then((x) => x.json()),
+    fetch('/api/logic/groups?change=' + id)
+      .then((x) => x.json())
+      .catch(() => ({ ok: false })),
+    fetch('/api/logic/audit?change=' + id)
+      .then((x) => x.json())
+      .catch(() => ({ ok: false })),
+  ]);
+  if (!rc.ok) return;
+  SEL = rc.data;
+  GROUPS = rg.ok ? rg.data : null;
+  AUDIT = ra.ok ? ra.data : null;
+  // 同 selectGap：看最新那条不留锚；看历史才写 ?c=
+  history.replaceState(null, '', isNewest(SEL) ? logicUrl() : logicUrl({ c: id, open: keep || '' }));
+  renderList();
+  renderDetail();
+}
+
+function renderProjectSelect() {
+  const sel = $('#proj');
+  sel.innerHTML = '';
+  for (const p of PROJECTS) {
+    const o = document.createElement('option');
+    o.value = String(p.id);
+    o.textContent = p.name + (p.changes ? '（' + p.changes + '）' : '');
+    if (Number(p.id) === CUR_PROJECT) o.selected = true;
+    sel.appendChild(o);
+  }
+  sel.onchange = () => { location.href = '/logic?project=' + encodeURIComponent(sel.value); };
+}
+
+async function load() {
+  const sp = new URLSearchParams(location.search);
+  const wantProject = Number(sp.get('project') || 0);
+
+  // 先拿"有账的项目"；URL 带了 project 就听 URL，否则落到第一个有账的项目
+  const rp = await fetch('/api/logic/projects?project=' + (wantProject || 0)).then((x) => x.json()).catch(() => ({ ok: false }));
+  PROJECTS = (rp.data && rp.data.items) || [];
+  CUR_PROJECT = wantProject > 0 ? wantProject : (PROJECTS[0] ? Number(PROJECTS[0].id) : 0);
+  // 空账的新项目也要能打开：补一个占位项，名字暂时用 id（项目名在 /api/projects 里，下一轮再补）
+  if (CUR_PROJECT && !PROJECTS.some((p) => Number(p.id) === CUR_PROJECT)) {
+    PROJECTS.push({ id: CUR_PROJECT, name: '项目 #' + CUR_PROJECT, changes: 0 });
+  }
+  renderProjectSelect();
+
+  const qs = 'project=' + (CUR_PROJECT || 0);
+  const [r, rg] = await Promise.all([
+    fetch('/api/logic/changes?limit=200&' + qs).then((x) => x.json()),
+    fetch('/api/logic/gaps?limit=300&' + qs)
+      .then((x) => x.json())
+      .catch(() => ({ ok: false })),
+  ]);
+  ITEMS = (r.data && r.data.items) || [];
+  GAPS = rg.ok ? rg.data : null;
+  const proj = PROJECTS.find((p) => Number(p.id) === CUR_PROJECT);
+  const withPlan = ITEMS.filter((x) => x.hasPlan).length;
+  let line = (proj ? proj.name + ' · ' : '') + ITEMS.length + ' 条变更 · 已声明 ' + withPlan + ' · 老账（有行未声明）' + (ITEMS.length - withPlan);
+  if (GAPS) {
+    // 缺口：git 里动过代码、账本里既没声明也没追认的提交——不写出来，页面会显得比实际干净
+    line += ' ｜ 提交入账 ' + (GAPS.declared + GAPS.adopted) + '/' + GAPS.total + '（声明 ' + GAPS.declared + ' · 追认 ' + GAPS.adopted + '）';
+    if (GAPS.codeCount) line += ' · 缺账 ' + GAPS.missing + ' 条（动过代码 ' + GAPS.codeCount + '）';
+  } else if (rg.hint) {
+    line += ' ｜ ' + rg.hint;
+  }
+  $('#scope').textContent = line;
+  $('#latestLink').href = logicUrl();
+  renderList();
+
+  const sha = sp.get('sha');
+  const want = Number(sp.get('c') || 0);
+  if (sha) selectGap(sha);
+  else if (want) select(want);
+  else if (!ITEMS.length) {
+    $('#detail').innerHTML = '<div class="emptybox">这个项目还没有逻辑账。改代码前用 <code>codemap logic plan</code> 开一张，就会出现在这里。</div>';
+  } else {
+    // 无参数＝跟着时间线走：最新一次提交（哪怕没入账）就是第一屏，刷新永远落到它
+    const n = newest();
+    if (n) (n.gap ? selectGap(n.sha) : select(n.id));
+  }
+}
+
+$('#q').addEventListener('input', renderList);
+load();
+</script>
+</body>
+</html>

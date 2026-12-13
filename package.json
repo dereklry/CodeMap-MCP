@@ -1,0 +1,41 @@
+{
+  "name": "codemap-mcp",
+  "version": "0.1.0",
+  "description": "Element platform: E-numbered elements shared by humans (2D UI) and AI (MCP tools).",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "bin": {
+    "codemap": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-assets.mjs",
+    "smoke": "node test/smoke.mjs",
+    "mcp:smoke": "node test/mcp-smoke.mjs",
+    "multi:smoke": "node test/multi-client-smoke.mjs",
+    "http:smoke": "node test/http-smoke.mjs",
+    "constraint:smoke": "node test/constraint-smoke.mjs",
+    "model:smoke": "node test/model-smoke.mjs",
+    "bugfix:smoke": "node test/bugfix-smoke.mjs",
+    "infer:smoke": "node test/infer-smoke.mjs",
+    "usage": "node dist/cli.js usage",
+    "usage:smoke": "node test/usage-smoke.mjs",
+    "logic:smoke": "node test/logic-smoke.mjs",
+    "eval:smoke": "node test/eval-smoke.mjs",
+    "preflight:smoke": "node test/preflight-smoke.mjs",
+    "extract:smoke": "node test/extract-smoke.mjs",
+    "check:smoke": "node test/check-smoke.mjs",
+    "shell:smoke": "node test/shell-smoke.mjs",
+    "eval": "node dist/cli.js eval",
+    "ui": "node dist/cli.js ui"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.6.0"
+  }
+}

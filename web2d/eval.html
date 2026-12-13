@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CodeMap · 评价体系（C6 证明层）</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --ink:#1f2430; --muted:#6b7280; --line:#e5e7eb;
+    --accent:#2563eb; --accent-2:#eff6ff; --warn:#b45309; --warn-bg:#fef3c7;
+    --ok:#047857; --ok-bg:#ecfdf5; --bad:#b91c1c; --bad-bg:#fee2e2;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,"Segoe UI",system-ui,"Microsoft YaHei",sans-serif}
+  header{background:var(--card);border-bottom:1px solid var(--line);padding:16px 24px}
+  h1{margin:0 0 4px;font-size:20px}
+  .sub{color:var(--muted);font-size:13px}
+  .wrap{max-width:1240px;margin:0 auto;padding:18px 24px 60px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:16px}
+  .card h2{margin:0 0 10px;font-size:15px}
+  .card h2 .hint{font-weight:400;color:var(--muted);font-size:12px;margin-left:8px}
+  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 10px;cursor:pointer}
+  button:hover{border-color:#c7d2fe;background:var(--accent-2)}
+  button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  label.pick{display:flex;gap:6px;align-items:center;font-size:13px;color:#374151;cursor:pointer}
+  /* hero */
+  .hero{display:grid;grid-template-columns:1.3fr 1fr 1fr 1.2fr;gap:14px}
+  @media (max-width:900px){.hero{grid-template-columns:1fr 1fr}}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .kpi .t{color:var(--muted);font-size:12px}
+  .kpi .v{font-size:26px;font-weight:700;line-height:1.25}
+  .kpi .v small{font-size:13px;font-weight:400;color:var(--muted)}
+  .bar{height:8px;background:#eef0f4;border-radius:999px;overflow:hidden;margin-top:8px}
+  .bar i{display:block;height:100%;border-radius:999px}
+  .meter{display:flex;height:10px;border-radius:999px;overflow:hidden;margin-top:8px;border:1px solid var(--line)}
+  .meter div{height:100%}
+  .pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;background:#f3f4f6;color:#374151}
+  .pill.ok{background:var(--ok-bg);color:var(--ok)}
+  .pill.warn{background:var(--warn-bg);color:var(--warn)}
+  .pill.bad{background:var(--bad-bg);color:var(--bad)}
+  .note{color:var(--muted);font-size:12px}
+  /* 方向卡 */
+  .dirs{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+  .dir{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .dir .hd{display:flex;align-items:baseline;gap:8px}
+  .dir .key{font-weight:700;font-size:13px;color:var(--accent)}
+  .dir .nm{font-weight:600;font-size:14px}
+  .dir .sc{margin-left:auto;font-weight:700;font-size:16px}
+  .dir .sc small{font-size:12px;font-weight:400;color:var(--muted)}
+  .dir .gap-line{margin-top:8px;font-size:12px;color:var(--muted)}
+  .dir .next{margin-top:6px;font-size:12.5px;background:#f8fafc;border:1px dashed var(--line);border-radius:7px;padding:6px 8px}
+  .dir .next b{color:var(--ink)}
+  /* 表格 */
+  table{border-collapse:collapse;width:100%;font-size:12.5px}
+  th,td{border-bottom:1px solid #f1f3f6;padding:6px 8px;vertical-align:top;text-align:left}
+  th{color:var(--muted);font-weight:600;background:#fafbfc;position:sticky;top:0}
+  td.n,th.n{text-align:right;white-space:nowrap}
+  .mini{display:inline-block;width:54px;height:6px;background:#eef0f4;border-radius:999px;overflow:hidden;vertical-align:middle;margin-left:6px}
+  .mini i{display:block;height:100%}
+  .f{color:var(--muted);font-size:11.5px}
+  details{border:1px solid var(--line);border-radius:9px;margin-bottom:10px;background:var(--card)}
+  details summary{cursor:pointer;padding:9px 12px;font-weight:600;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  details[open] summary{border-bottom:1px solid var(--line)}
+  details .body{padding:10px 12px 12px}
+  .toast{position:fixed;right:18px;bottom:18px;background:#111827;color:#fff;padding:9px 14px;border-radius:8px;opacity:0;transition:.2s}
+  .toast.show{opacity:1}
+  code{font-family:ui-monospace,Consolas,monospace;background:#f3f4f6;padding:1px 5px;border-radius:4px;font-size:12px}
+  .red{color:var(--bad)} .amber{color:var(--warn)} .green{color:var(--ok)}
+</style>
+</head>
+<body>
+<header>
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1>CodeMap · 评价体系</h1>
+      <div class="sub">C1–C5 各 100 分按<b>实际数量</b>打分（折算 3 分）；<b>C6 不评价能力，只证明「这个分怎么来」</b>——每行都要有 公式 / 实际 / 得分 / 证据。</div>
+    </div>
+    <div class="row">
+      <a href="/" class="note">← 项目目录</a>
+      <a href="/2d" class="note">2D 图</a>
+      <button id="btn-reload">重新读取</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="card" id="verdict" style="display:none"></div>
+
+  <div class="hero" id="hero"></div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">五个方向<span class="hint">分数条＝当前 / 目标 3.0；虚线后是下一步动作</span></h2>
+      <div class="row">
+        <button id="btn-sort" class="note">按分数升序</button>
+        <label class="pick"><input type="checkbox" id="hide-full" />只看没拿满的项</label>
+        <label class="pick"><input type="checkbox" id="show-all-doc" />展开全部逐项表</label>
+      </div>
+    </div>
+    <div class="dirs" id="dirs" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card">
+    <h2>C6 证明<span class="hint">机检只做两件事：① 每行四要素齐不齐 ② 算式与四处表对不对得上；<b>不自动改分</b></span></h2>
+    <div id="proof"></div>
+  </div>
+
+  <div class="card">
+    <h2>逐项推导<span class="hint">唯一事实源＝<code>docs/评分标准-C1-C5.md</code>；改实际值后点右上角「重新读取」</span></h2>
+    <div id="items"></div>
+  </div>
+
+  <div class="card">
+    <h2>评分历史<span class="hint">来自 <code>docs/评价记录.md</code>（每月最后一周一行）</span></h2>
+    <div id="history"></div>
+  </div>
+
+  <div class="card">
+    <h2>迭代顺序<span class="hint">来自专项档 §6 / 评分标准 §7</span></h2>
+    <div id="roadmap"></div>
+  </div>
+
+  <div class="card">
+    <h2>口径与撤除面</h2>
+    <div id="meta" class="note"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let D = null;
+let sortAsc = false;
+
+const scoreColor = (v, per) => (v == null ? '#9ca3af' : v / per >= 0.6 ? '#2563eb' : v / per >= 0.45 ? '#0891b2' : '#b45309');
+const itemColor = (score, weight) => {
+  if (score == null || weight == null) return '#9ca3af';
+  if (weight === 0) return '#9ca3af';
+  const r = score / weight;
+  return r >= 1 ? '#047857' : r > 0 ? '#2563eb' : '#b91c1c';
+};
+/** 分数一律保留 1 位小数（0–3 分制里 "2" 与 "2.0" 不是一回事，别显示成整数） */
+const fmt = (v, d = 1) => (v == null ? '—' : Number(v).toFixed(d));
+
+function toast(m) {
+  const t = $('#toast');
+  t.textContent = m;
+  t.classList.add('show');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove('show'), 2000);
+}
+
+/* ---------- 顶部 ---------- */
+function renderVerdict() {
+  const box = $('#verdict');
+  if (!D) return void (box.style.display = 'none');
+  box.style.display = 'block';
+  if (D.missingFiles && D.missingFiles.length) {
+    box.innerHTML = `<b class="red">评价档缺文件：</b><span class="note">${D.missingFiles.map(esc).join('、')}</span>
+      <div class="note">页面只读 md，不猜数：把这三份文档放回 <code>docs/</code> 再点「重新读取」。</div>`;
+    return;
+  }
+  box.innerHTML = `<b>${esc(D.verdict)}</b>
+    <div class="note">口径：方向分 = round(实际值按公式算出的总分 / 100 × 3)；C6 只数「有完整推导行的方向」；待核项<b>不自动改分</b>，由人决定改表还是改公式。</div>`;
+}
+
+function renderHero() {
+  const c = D.computed;
+  const per = D.scale.per, totalMax = D.scale.total;
+  const driftN = D.drifts.length;
+  const latest = D.history[D.history.length - 1];
+  const ratio = c.total == null ? 0 : Math.min(1, c.total / totalMax);
+  const meter = `<div class="meter">${D.directions
+    .map((x) => {
+      const w = 100 / D.directions.length;
+      const filled = x.scaledFromSum == null ? 0 : Math.max(0, Math.min(1, x.scaledFromSum / per));
+      return `<div style="width:${w}%;background:#eef0f4" title="${esc(x.key)} ${fmt(x.scaledFromSum)}/${per}"><div style="width:${filled * 100}%;height:100%;background:${scoreColor(x.scaledFromSum, per)}"></div></div>`;
+    })
+    .join('')}</div>`;
+  $('#hero').innerHTML = `
+    <div class="kpi"><div class="t">C1–C5 合计（折算 ${totalMax} 分）</div>
+      <div class="v">${fmt(c.total)}<small> / ${totalMax}</small></div>
+      <div class="bar"><i style="width:${ratio * 100}%;background:${scoreColor(c.total, totalMax)}"></i></div>
+      <div class="note">原始总分 ${fmt(c.rawTotal)}/500</div>
+      ${meter}
+      <div class="note">分段条＝五个方向各占 1/5，填充比例＝该方向得分 / 3</div></div>
+    <div class="kpi"><div class="t">C6 证明（方向级）</div>
+      <div class="v">${c.proof}<small> / ${D.directions.length}</small></div>
+      <div>${c.proof === D.directions.length ? '<span class="pill ok">每方向都有完整推导行</span>' : '<span class="pill bad">有方向缺推导行</span>'}</div>
+      <div class="note">表内声明 ${esc(D.declared.c6 || '—')}</div></div>
+    <div class="kpi"><div class="t">机检对账</div>
+      <div class="v ${driftN ? 'amber' : 'green'}">${driftN}<small> 处待核</small></div>
+      <div>${driftN ? '<span class="pill warn">表与算式不一致，需人改一处</span>' : '<span class="pill ok">四处表一致 · 比例式全对得上</span>'}</div>
+      <div class="note">C6 可复算率 <b>${c.recomputable.ok}/${c.recomputable.total}</b>（${c.recomputable.rate}%）· 其余 ${D.manual.length} 项档位式/文字式需人工</div>
+      <div class="bar"><i style="width:${c.recomputable.rate ?? 0}%;background:#0891b2"></i></div></div>
+    <div class="kpi"><div class="t">最近一次评审</div>
+      <div class="v" style="font-size:18px">${esc(latest ? latest.date : '未记录')}</div>
+      <div class="note">${latest ? esc(latest.decision) : '<span class="amber">评价记录.md 里还没有行</span>'}</div>
+      <div class="note">共 ${D.history.length} 次记录 · 每方向 0–${per} 分</div></div>`;
+}
+
+/* ---------- 方向卡 ---------- */
+function renderDirs() {
+  const per = D.scale.per;
+  const list = [...D.directions].sort((a, b) => (sortAsc ? (a.scaledFromSum ?? 9) - (b.scaledFromSum ?? 9) : a.key.localeCompare(b.key)));
+  $('#dirs').innerHTML = list
+    .map((x) => {
+      const pct = x.scaledFromSum == null ? 0 : Math.min(100, (x.scaledFromSum / per) * 100);
+      const zero = x.items.filter((i) => i.score === 0).map((i) => i.name);
+      return `<div class="dir">
+      <div class="hd"><span class="key">${esc(x.key)}</span><span class="nm">${esc(x.title)}</span>
+        <span class="sc">${fmt(x.scaledFromSum)}<small>/${per}</small></span></div>
+      <div class="bar"><i style="width:${pct}%;background:${scoreColor(x.scaledFromSum, per)}"></i></div>
+      <div class="gap-line">原始 ${fmt(x.sumItems)}/100 · 表内 ${fmt(x.tableScore)} · 证明 ${x.proof ? '<span class="pill ok">✓</span>' : '<span class="pill bad">✗</span>'}</div>
+      <div class="gap-line"><b>最短的板</b>：${esc(x.board || x.gapText || '—')}</div>
+      ${zero.length ? `<div class="gap-line"><span class="red">0 分项</span>：${esc(zero.join('、'))}</div>` : ''}
+      <div class="next"><b>下一步</b>：${esc(x.next || x.nextFromDoc || '—')}</div>
+    </div>`;
+    })
+    .join('');
+}
+
+/* ---------- C6 证明面板 ---------- */
+function renderProof() {
+  const rows = D.directions
+    .map((x) => {
+      const miss = x.items.filter((i) => i.missing.length);
+      const okN = x.items.filter((i) => i.recheck.ok === true).length;
+      const driftN = x.items.filter((i) => i.recheck.ok === false).length;
+      return `<tr><td><b>${esc(x.key)}</b> ${esc(x.title)}</td>
+      <td class="n">${x.items.length}</td>
+      <td>${x.proof ? '<span class="pill ok">四要素齐</span>' : `<span class="pill bad">${esc(x.proofReasons.join('；') || '缺推导行')}</span>`}</td>
+      <td class="n">${miss.length ? `<span class="red">${miss.length} 项缺格</span>` : '0'}</td>
+      <td class="n">${okN} 对得上${driftN ? ` · <span class="amber">${driftN} 待核</span>` : ''}</td>
+      <td class="n">${x.items.filter((i) => i.recheck.ok === null).length}</td></tr>`;
+    })
+    .join('');
+  const drifts = D.drifts.length
+    ? `<div class="body" style="border:1px solid var(--warn-bg);background:#fffbeb;border-radius:9px;margin-top:10px">
+         <b class="amber">待核 ${D.drifts.length} 处</b><span class="note">（机检发现表内写的与算式/别的表不一致；改哪一处由人决定，页面不动分数）</span>
+         <ul class="note" style="margin:6px 0 0;padding-left:18px">${D.drifts
+           .map((r) => `<li><b>${esc(r.where)}</b>：${esc(r.detail)}</li>`)
+           .join('')}</ul></div>`
+    : `<div class="note" style="margin-top:10px">✓ 无待核：合计＝Σ项得分、折算＝round(总分/100×3)、§0 总表 / 专项档 §3 / 评价记录 / 小标题 四处一致。</div>`;
+  const manual = D.manual.length
+    ? `<details style="margin-top:10px"><summary>需人工复算的 ${D.manual.length} 项<span class="note">（公式不是「N × 比例」式：阈值档位「≤20% 满；≤30% 半」或有则满/无则 0——机器不猜，也不判红）</span></summary>
+       <div class="body"><ul class="note" style="margin:0;padding-left:18px">${D.manual
+         .map((m) => `<li>${esc(m.key)}·${esc(m.item)}：<span class="f">${esc(m.why)}</span></li>`)
+         .join('')}</ul></div></details>`
+    : '';
+  $('#proof').innerHTML = `<table>
+    <thead><tr><th>方向</th><th class="n">评分项</th><th>四要素完整性（C6 口径）</th><th class="n">缺格</th><th class="n">比例式复算</th><th class="n">需人工</th></tr></thead>
+    <tbody>${rows}</tbody></table>${drifts}${manual}`;
+}
+
+/* ---------- 逐项推导 ---------- */
+function renderItems() {
+  const hideFull = $('#hide-full').checked;
+  $('#items').innerHTML = D.directions
+    .map((x) => {
+      const items = x.items.filter((i) => !hideFull || !(i.weight != null && i.score != null && i.score >= i.weight));
+      const rows = items.length
+        ? items
+            .map(
+              (i) => `<tr>
+        <td><b>${esc(i.name)}</b>${i.missing.length ? `<div class="red f">缺 ${esc(i.missing.join('/'))}</div>` : ''}</td>
+        <td class="n">${i.weight ?? '—'}</td>
+        <td>${esc(i.actual)}<div class="f">${esc(i.formula)}</div></td>
+        <td class="n"><b>${fmt(i.score)}</b><span class="mini"><i style="width:${
+          i.weight ? Math.min(100, ((i.score ?? 0) / i.weight) * 100) : 0
+        }%;background:${itemColor(i.score, i.weight)}"></i></span></td>
+        <td>${i.recheck.ok === true ? '<span class="pill ok">✓ ' + esc(i.recheck.why) + '</span>' : i.recheck.ok === false ? '<span class="pill warn">≠ 待核 · ' + esc(i.recheck.why) + '</span>' : '<span class="pill">' + esc(i.recheck.kind === 'tiered' ? '档位式·人工' : '人工') + '</span>'}</td>
+        <td class="f">${esc(i.evidence)}</td></tr>`,
+            )
+            .join('')
+        : `<tr><td colspan="6" class="note">（本方向在当前筛选下没有行）</td></tr>`;
+      const head = `${esc(x.key)} ${esc(x.title)} <span class="pill">${x.items.length} 项 · ${fmt(x.sumItems)}/100 → ${fmt(
+        x.scaledFromSum,
+      )}/${D.scale.per}</span> ${x.proof ? '<span class="pill ok">C6 ✓</span>' : '<span class="pill bad">C6 ✗</span>'}`;
+      return `<details data-key="${esc(x.key)}" ${$('#show-all-doc').checked ? 'open' : ''}>
+      <summary>${head}</summary>
+      <div class="body">
+        <table><thead><tr><th>评分项</th><th class="n">权重</th><th>实际（公式在下方小字）</th><th class="n">得分</th><th>复算</th><th>证据（可复跑的查询/文件/命令）</th></tr></thead>
+        <tbody>${rows}</tbody></table>
+        ${x.readout ? `<div class="note" style="margin-top:8px"><b>解读</b>：${esc(x.readout)}</div>` : ''}
+        ${x.nextFromDoc ? `<div class="note" style="margin-top:4px"><b>专项档一句话下一步</b>：${esc(x.nextFromDoc)}</div>` : ''}
+      </div></details>`;
+    })
+    .join('');
+}
+
+/* ---------- 历史 / 路线 ---------- */
+function renderHistory() {
+  if (!D.history.length) return void ($('#history').innerHTML = '<div class="note amber">评价记录.md 里还没有行。</div>');
+  $('#history').innerHTML = `<table><thead><tr><th>日期</th>${D.directions
+    .map((x) => `<th class="n">${esc(x.key)}</th>`)
+    .join('')}<th class="n">合计</th><th>C6</th><th>决定</th></tr></thead><tbody>` +
+    D.history
+      .map(
+        (h) => `<tr><td>${esc(h.date)}</td>${D.directions
+          .map((x) => `<td class="n">${fmt(h.scores[x.key])}</td>`)
+          .join('')}<td class="n"><b>${esc(h.total)}</b></td><td>${esc(h.c6)}</td><td class="f">${esc(h.decision)}</td></tr>`,
+      )
+      .join('') +
+    '</tbody></table>';
+}
+
+function renderRoadmap() {
+  const parts = [];
+  if (D.roadmap.length) {
+    parts.push(
+      `<table><thead><tr><th>阶段</th><th>主要提升</th><th>对应方向</th><th>出口判据</th></tr></thead><tbody>` +
+        D.roadmap.map((r) => `<tr><td><b>${esc(r.stage)}</b></td><td>${esc(r.focus)}</td><td>${esc(r.maps)}</td><td class="f">${esc(r.exit)}</td></tr>`).join('') +
+        '</tbody></table>',
+    );
+  }
+  if (D.orderNote) parts.push(`<div class="note" style="margin-top:8px"><b>顺序</b>：${esc(D.orderNote)}</div>`);
+  $('#roadmap').innerHTML = parts.join('') || '<div class="note">专项档 §6 没有迭代顺序表。</div>';
+}
+
+function renderMeta() {
+  const stamp = (iso) => (iso ? new Date(iso).toLocaleString('zh-CN', { hour12: false }).replace(/\//g, '-') : '—');
+  const f = D.files, m = D.mtime;
+  $('#meta').innerHTML = `
+    <ul style="margin:0;padding-left:18px">
+      <li>数据源（只读，页面不写任何文件）：<code>${esc(f.standard)}</code>${m.standard ? ' · 改于 ' + esc(stamp(m.standard)) : ''}；
+        <code>${esc(f.record)}</code>${m.record ? ' · 改于 ' + esc(stamp(m.record)) : ''}；
+        <code>${esc(f.special)}</code>${m.special ? ' · 改于 ' + esc(stamp(m.special)) : ''}</li>
+      <li>图里对应元素：<code>E-8849</code> 专项父 · <code>E-8850…E-8855</code> 六个方向（C6＝<code>E-8855</code>）。</li>
+      <li>命令行同一份：<code>node dist/cli.js eval</code>（加 <code>--json</code> 给机器）。</li>
+      <li>撤除面（D32）：删 <code>src/core/cap-eval.ts</code> ＋ <code>web2d/eval.html</code> ＋ <code>/eval</code>、<code>/api/eval</code> 两条路由 ＋ CLI <code>case 'eval'</code> ＋ <code>test/eval-smoke.mjs</code> ＋ 目录页入口，其余能力零耦合。</li>
+      <li>页面生成于 ${esc(stamp(D.generatedAt))}（本地时间）；不做自动机评——<b>分数与"该往哪迭代"永远人来定</b>。</li>
+    </ul>`;
+}
+
+function renderAll() {
+  renderVerdict();
+  renderHero();
+  renderDirs();
+  renderProof();
+  renderItems();
+  renderHistory();
+  renderRoadmap();
+  renderMeta();
+}
+
+async function load() {
+  try {
+    const r = await fetch('/api/eval').then((x) => x.json());
+    if (!r.ok) throw new Error(r.reason || 'api 失败');
+    D = r.data;
+    renderAll();
+    toast('已重新读取评分表');
+  } catch (e) {
+    $('#verdict').style.display = 'block';
+    $('#verdict').innerHTML = `<b class="red">读取失败：</b><span class="note">${esc(String(e.message || e))}</span>`;
+  }
+}
+
+$('#btn-reload').addEventListener('click', load);
+$('#btn-sort').addEventListener('click', (ev) => {
+  sortAsc = !sortAsc;
+  ev.target.classList.toggle('on', sortAsc);
+  ev.target.textContent = sortAsc ? '按分数升序 ✓' : '按分数升序';
+  renderDirs();
+});
+$('#hide-full').addEventListener('change', renderItems);
+$('#show-all-doc').addEventListener('change', renderItems);
+
+load();
+</script>
+</body>
+</html>

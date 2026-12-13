@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CodeMap · 项目目录</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --ink:#1f2430; --muted:#6b7280; --line:#e5e7eb;
+    --accent:#2563eb; --accent-2:#eff6ff; --warn:#b45309; --ok:#047857;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,"Segoe UI",system-ui,"Microsoft YaHei",sans-serif}
+  header{background:var(--card);border-bottom:1px solid var(--line);padding:18px 24px}
+  h1{margin:0 0 4px;font-size:20px}
+  .sub{color:var(--muted);font-size:13px}
+  .wrap{max-width:1100px;margin:0 auto;padding:20px 24px 60px}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:18px}
+  .card h2{margin:0 0 12px;font-size:15px}
+  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 10px;cursor:pointer}
+  button:hover{border-color:#c7d2fe;background:var(--accent-2)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover{background:#1d4ed8}
+  button.ghost{background:transparent}
+  input[type=text]{font:inherit;border:1px solid var(--line);border-radius:7px;padding:6px 9px;min-width:180px}
+  .tree{list-style:none;margin:0;padding-left:0}
+  .tree ul{list-style:none;margin:0;padding-left:22px;border-left:1px dashed var(--line)}
+  .node{padding:10px 0;border-bottom:1px solid #f1f3f6}
+  .node:last-child{border-bottom:none}
+  .name{font-weight:600;display:flex;align-items:center;gap:8px}
+  .expander{font:12px/1.4 inherit;font-weight:500;border:1px solid var(--line);background:#f8fafc;border-radius:6px;padding:1px 8px;cursor:pointer;color:#374151;margin-left:auto}
+  .expander:hover{background:var(--accent-2);border-color:#c7d2fe}
+  .path{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted);word-break:break-all}
+  .badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
+  .badge{background:#f3f4f6;border-radius:999px;padding:1px 8px;font-size:12px;color:#374151}
+  .badge.warn{background:#fef3c7;color:var(--warn)}
+  .badge.ok{background:#ecfdf5;color:var(--ok)}
+  .actions{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+  .note{color:var(--muted);font-size:12px}
+  .empty{color:var(--muted)}
+  .toast{position:fixed;right:18px;bottom:18px;background:#111827;color:#fff;padding:9px 14px;border-radius:8px;opacity:0;transition:.2s}
+  .toast.show{opacity:1}
+  .merge-list{display:flex;flex-wrap:wrap;gap:8px 16px;margin:6px 0 12px}
+  .merge-list label{display:flex;gap:6px;align-items:center;background:#f9fafb;border:1px solid var(--line);border-radius:7px;padding:4px 9px;cursor:pointer}
+  code{font-family:ui-monospace,Consolas,monospace;background:#f3f4f6;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<header>
+  <div class="row" style="justify-content:space-between;align-items:flex-start">
+    <div>
+      <h1>CodeMap · 项目目录</h1>
+      <div class="sub" id="scope-line">正在读取…</div>
+    </div>
+    <div class="row"><a href="/logic">逻辑变更 →</a> <a href="/eval">评价体系（C6）→</a></div>
+  </div>
+</header>
+<div class="wrap">
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">项目树</h2>
+      <div class="row">
+        <button class="ghost" id="btn-reload">重新读取</button>
+        <button class="primary" id="btn-scan-all">刷新全部（增量）</button>
+      </div>
+    </div>
+    <p class="note">项目＝目录；父项目只表示包含关系，不搬元素（每个 E-号仍属于原项目）。点「打开」会先做一次增量刷新，再进 2D。</p>
+    <div id="tree" class="empty">读取中…</div>
+  </div>
+
+  <div class="card">
+    <h2>合并项目（A + B → C）</h2>
+    <p class="note">选两个以上项目，起一个父项目名。父项目的目录取这些项目的公共父目录；只写目录树关系，元素不动。</p>
+    <div class="merge-list" id="merge-list"></div>
+    <div class="row">
+      <input type="text" id="merge-name" placeholder="父项目名，如 DSH-workspace" />
+      <button class="primary" id="btn-merge">合并</button>
+      <span class="note" id="merge-hint"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>说明</h2>
+    <ul class="note" style="margin:0;padding-left:18px">
+      <li>扫描父目录时会跳过已登记的子项目（原来扫过的部分不再重复扫）。</li>
+      <li>代码散在两个目录（如插件在 <code>tools/</code> 与 <code>plugins/</code>）时，用「改父级」把它的归属摆正，并在项目 note 里写清原因。</li>
+      <li>刷新是懒的：只在点击/打开时跑增量（没变的文件直接跳过），没有后台定时扫描。</li>
+    </ul>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+let DATA = { tree: [], flat: [] };
+let expandedProjects = new Set();
+try { expandedProjects = new Set(JSON.parse(localStorage.getItem('codemap:expandedProjects') || '[]')); } catch {}
+const saveExpanded = () => { try { localStorage.setItem('codemap:expandedProjects', JSON.stringify([...expandedProjects])); } catch {} };
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+async function api(path, body) {
+  const opt = body
+    ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
+    : {};
+  const r = await fetch(path, opt);
+  return r.json();
+}
+
+const fmt = (iso) => (iso ? iso.slice(0, 16).replace('T', ' ') : null);
+
+function nodeEl(n, depth) {
+  const li = document.createElement('li');
+  const box = document.createElement('div');
+  box.className = 'node';
+
+  const name = document.createElement('div');
+  name.className = 'name';
+  const label = document.createElement('span');
+  label.textContent = n.name;
+  name.appendChild(label);
+  const collapsible = n.children.length > 0 && n.kind === 'collection';
+  if (collapsible) {
+    const expanded = expandedProjects.has(n.name);
+    const btn = document.createElement('button');
+    btn.className = 'expander';
+    btn.textContent = expanded ? `▾ 子项目 ${n.children.length}` : `▸ 子项目 ${n.children.length}`;
+    btn.title = expanded ? '收起子项目' : '展开子项目';
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (expandedProjects.has(n.name)) expandedProjects.delete(n.name);
+      else expandedProjects.add(n.name);
+      saveExpanded();
+      render();
+    });
+    name.appendChild(btn);
+  }
+  box.appendChild(name);
+
+  const p = document.createElement('div');
+  p.className = 'path';
+  p.textContent = n.kind === 'collection' ? '（集合项目 · 无目录）' : n.absRoot;
+  box.appendChild(p);
+
+  const b = document.createElement('div');
+  b.className = 'badges';
+  const add = (text, cls) => {
+    const s = document.createElement('span');
+    s.className = 'badge' + (cls ? ' ' + cls : '');
+    s.textContent = text;
+    b.appendChild(s);
+  };
+  add(`${n.elements} 元素`);
+  add(`${n.modules} 模块`);
+  if (n.kind === 'collection') add('集合', 'ok');
+  else add(n.lastIndexed ? `扫于 ${fmt(n.lastIndexed)}` : '未扫描', n.lastIndexed ? 'ok' : 'warn');
+  if (n.note) add(n.note.length > 28 ? n.note.slice(0, 28) + '…' : n.note);
+  box.appendChild(b);
+
+  const act = document.createElement('div');
+  act.className = 'actions';
+  const mk = (label, cls, fn) => {
+    const btn = document.createElement('button');
+    btn.textContent = label;
+    if (cls) btn.className = cls;
+    btn.addEventListener('click', fn);
+    act.appendChild(btn);
+  };
+  if (n.kind === 'collection') {
+    mk('打开 2D（聚合子项目）', 'primary', () => { location.href = '/2d?project=' + encodeURIComponent(n.name); });
+  } else {
+    mk('打开 2D（先刷新）', 'primary', async () => {
+      toast(`刷新 ${n.name}…`);
+      const r = await api('/api/project/scan', { name: n.name });
+      toast(r.ok ? `${n.name} 已刷新（${r.data.parsed ?? 0} 文件有变）` : `刷新失败：${r.hint || r.reason}`);
+      location.href = '/2d?project=' + encodeURIComponent(n.name);
+    });
+    mk('刷新', '', async () => {
+      const r = await api('/api/project/scan', { name: n.name, force: false });
+      toast(r.ok ? (r.data.skipped ? '刚扫过，跳过' : `已刷新：解析 ${r.data.parsed ?? 0} / 跳过 ${r.data.skipped ?? 0}`) : `失败：${r.hint || r.reason}`);
+      load();
+    });
+  }
+  mk('改父级', '', async () => {
+    const parent = prompt(`把「${n.name}」挂到哪个父项目下？留空＝提升为根`, '');
+    if (parent === null) return;
+    const r = await api('/api/project/parent', { child: n.name, parent: parent.trim() || null });
+    toast(r.ok ? '已调整' : `失败：${r.hint || r.reason}`);
+    load();
+  });
+  mk('逻辑 diff', '', () => { location.href = '/logic?project=' + n.id; });
+  box.appendChild(act);
+
+  li.appendChild(box);
+  if (n.children.length && (!collapsible || expandedProjects.has(n.name))) {
+    const ul = document.createElement('ul');
+    n.children.forEach((c) => ul.appendChild(nodeEl(c, depth + 1)));
+    li.appendChild(ul);
+  }
+  return li;
+}
+
+function render() {
+  const host = $('#tree');
+  host.innerHTML = '';
+  if (!DATA.flat.length) {
+    host.textContent = '还没有项目。先 codemap scope add 登记一个目录。';
+    return;
+  }
+  const ul = document.createElement('ul');
+  ul.className = 'tree';
+  DATA.tree.forEach((n) => ul.appendChild(nodeEl(n, 0)));
+  host.appendChild(ul);
+
+  const total = DATA.flat.reduce((s, p) => s + p.elements, 0);
+  $('#scope-line').textContent = `${DATA.flat.length} 个项目 · ${total} 元素 · 点项目「打开 2D」查看结构`;
+
+  const list = $('#merge-list');
+  list.innerHTML = '';
+  DATA.flat.forEach((p) => {
+    const label = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = p.name;
+    label.appendChild(cb);
+    label.appendChild(document.createTextNode(p.name));
+    list.appendChild(label);
+  });
+}
+
+async function load() {
+  const r = await fetch('/api/projects').then((x) => x.json());
+  DATA = r.data || { tree: [], flat: [] };
+  render();
+}
+
+$('#btn-reload').addEventListener('click', load);
+$('#btn-scan-all').addEventListener('click', async () => {
+  const names = DATA.flat.map((p) => p.name);
+  toast(`刷新 ${names.length} 个项目…`);
+  for (const name of names) await api('/api/project/scan', { name });
+  toast('全部刷新完成');
+  load();
+});
+$('#btn-merge').addEventListener('click', async () => {
+  const name = $('#merge-name').value.trim();
+  const sources = [...document.querySelectorAll('#merge-list input:checked')].map((x) => x.value);
+  if (!name) return toast('先填父项目名');
+  if (sources.length < 2) return toast('至少选两个项目');
+  const r = await api('/api/project/merge', { name, sources });
+  toast(r.ok ? `已合并为 ${name}` : `失败：${r.hint || r.reason}`);
+  if (r.ok) $('#merge-name').value = '';
+  load();
+});
+
+load();
+</script>
+</body>
+</html>

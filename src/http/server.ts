@@ -8,6 +8,7 @@ import { ElementService } from '../core/elements.js';
 import { getChange, listChanges } from '../core/logic.js';
 import { groupChange } from '../core/logic-group.js';
 import { auditChange } from '../core/logic-audit.js';
+import { checkSplit } from '../core/logic-split.js';
 import { gapReport } from '../core/logic-gaps.js';
 import { peekCommit } from '../core/logic-peek.js';
 import { diffSlots, semanticLevel, slotsFor } from '../core/slots.js';
@@ -345,6 +346,18 @@ export async function startUiServer(projectRoot: string, opts: UiServerOptions =
           return void json(res, 200, { ok: false, reason: 'gaps_failed', hint: (e as Error).message });
         }
       }
+      // 拆解自检：故事靠行范围分开；重叠＝分不开，应合并。派生视图，现算不落库
+      if (url.pathname === '/api/logic/split') {
+        const id = Number((url.searchParams.get('change') ?? url.searchParams.get('id') ?? '').replace(/^C-?/i, ''));
+        if (!Number.isFinite(id) || id <= 0) return void json(res, 400, { ok: false, reason: 'bad_id', hint: '需要 ?change=C-号' });
+        const one = getChange(db, id);
+        if (!one.ok) return void json(res, 200, one);
+        try {
+          return void json(res, 200, { ok: true, data: checkSplit(one.data) });
+        } catch (e) {
+          return void json(res, 200, { ok: false, reason: 'split_failed', hint: (e as Error).message });
+        }
+      }
       // 回审：纸面逐条 → 兑现/落空/无法判定。派生视图，现算不落库
       if (url.pathname === '/api/logic/audit') {
         const id = Number((url.searchParams.get('change') ?? url.searchParams.get('id') ?? '').replace(/^C-?/i, ''));
@@ -362,7 +375,10 @@ export async function startUiServer(projectRoot: string, opts: UiServerOptions =
         const file = (url.searchParams.get('path') ?? '').trim();
         const unit = (url.searchParams.get('unit') ?? '').trim() || null;
         const base = (url.searchParams.get('base') ?? '').trim() || null;
-        const head = (url.searchParams.get('head') ?? '').trim() || null;
+        // head 只认提交号：老账的 scopeStat.head 存的是「工作区」，拿去 git show 会取不到 after。
+        // 非 sha 一律当没传——读工作区，比拿坏 ref 报错更接近"现在"。
+        const headRaw = (url.searchParams.get('head') ?? '').trim();
+        const head = /^[0-9a-f]{6,40}$/i.test(headRaw) ? headRaw : null;
         if (!file) return void json(res, 400, { ok: false, reason: 'bad_path', hint: '需要 ?path=src/x.ts[&unit=fn][&base=sha][&head=sha]' });
         try {
           // 有 head 就按那条提交读"现在"：老账查的是当时的代码，不是今天的工作区

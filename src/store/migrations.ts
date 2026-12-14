@@ -18,7 +18,7 @@ function cols(db: SqliteDatabase, table: string): string[] {
 export function upgrade(db: SqliteDatabase): void {
   const cur = db.prepare('SELECT MAX(version) v FROM schema_versions').get() as { v: number | null };
   const from = cur.v ?? 0;
-  if (from >= 15) return;
+  if (from >= 16) return;
 
   if (from < 2) upgradeToV2(db);
   if (from < 3) upgradeToV3(db);
@@ -34,6 +34,31 @@ export function upgrade(db: SqliteDatabase): void {
   if (from < 13) upgradeToV13(db);
   if (from < 14) upgradeToV14(db);
   if (from < 15) upgradeToV15(db);
+  if (from < 16) upgradeToV16(db);
+}
+
+/**
+ * v16：故事的「改前 / 改后 / 行范围」（2026-12-14，step23）。
+ *
+ * 原来故事只有一段 claim 和文件/符号级 touch：同一文件的两条故事分不开（C-95 故事 B 拿到 0 单元），
+ * 也没法自检"拆得对不对"。before/after 各一句人话；spans 写 `path#符号` 或 `path:L起-止`——
+ * 同一文件的不同行＝不同逻辑；行区间重叠＝分不开，应当合并成一条。
+ *
+ * 旧账留空：不补、不猜；拆解自检对它们只报"没有行范围，无法自检"。
+ */
+function upgradeToV16(db: SqliteDatabase): void {
+  const c = cols(db, 'change_stories');
+  const add = (name: string, ddl: string) => {
+    if (!c.includes(name)) db.exec(`ALTER TABLE change_stories ADD COLUMN ${ddl}`);
+  };
+  add('before', 'before TEXT');
+  add('after', 'after TEXT');
+  add('spans', 'spans TEXT');
+  db.prepare('INSERT INTO schema_versions (version, applied_at, description) VALUES (?, ?, ?)').run(
+    16,
+    nowIso(),
+    'change_stories.before/after/spans（故事双句 + 行范围，供拆解自检）',
+  );
 }
 
 /**
@@ -310,7 +335,7 @@ function upgradeToV4(db: SqliteDatabase): void {
 /**
  * v5：项目树（2026-10-22 用户定：项目要能"包含/合并"，元素归属必须分离）。
  * `parent_id` 让 A、B 两个独立项目能被 C 包住（C 只是目录节点，不搬元素）；
- * `note` 记人工调整的理由（如"这个插件的代码散在 tools/ 和 plugins/ 两处"）。
+ * `note` 记人工调整的理由（如"这个插件的代码散在 tools/ 和 dsh-pitfall-radar/ 两处"）。
  */
 function upgradeToV5(db: SqliteDatabase): void {
   const pcols = cols(db, 'projects');

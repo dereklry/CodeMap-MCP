@@ -22,6 +22,7 @@ import { confirmPlan, createPlan, getChange, listChanges, renderPlan } from './c
 import { detectAiIdentity, renderIdentity } from './core/ai-identity.js';
 import { groupChange, renderGroups } from './core/logic-group.js';
 import { auditChange, renderAudit } from './core/logic-audit.js';
+import { checkSplit, renderSplit } from './core/logic-split.js';
 import { archiveChange, renderArchive } from './core/logic-archive.js';
 import { gapReport, renderGaps } from './core/logic-gaps.js';
 import { adoptCommit } from './core/logic-retro.js';
@@ -580,6 +581,26 @@ async function main(): Promise<void> {
           );
           return;
         }
+        if (sub === 'split') {
+          // 拆解自检：故事之间靠行范围分开；重叠＝分不开，应合并
+          const want = Number((arg('change') ?? process.argv[4] ?? '').replace(/^C-?/i, ''));
+          const pickId = Number.isFinite(want) && want > 0 ? want : listChanges(db, 80).find((c) => c.hasPlan)?.id;
+          if (!pickId) {
+            process.stderr.write('没有可自检的变更单：先 codemap logic plan …\n');
+            process.exitCode = 1;
+            return;
+          }
+          const one = getChange(db, pickId);
+          if (!one.ok) {
+            process.stderr.write(`${one.hint}\n`);
+            process.exitCode = 1;
+            return;
+          }
+          const report = checkSplit(one.data);
+          process.stdout.write((process.argv.includes('--json') ? JSON.stringify(report, null, 2) : renderSplit(report)) + '\n');
+          if (!report.ok) process.exitCode = 1;
+          return;
+        }
         if (sub === 'audit') {
           // 回审：纸面逐条 → 兑现/落空/无法判定，外加"没写在纸面上的语义变化"
           const want = Number((arg('change') ?? process.argv[4] ?? '').replace(/^C-?/i, ''));
@@ -872,7 +893,7 @@ async function main(): Promise<void> {
           if (!r.ok) process.exitCode = 1;
           return;
         }
-        throw new Error('用法：codemap logic whoami|plan|confirm|list|show|diff|check|slots|group|audit|archive|gaps|adopt|gate|tag|export|import（whoami 支持 --json/--chat；plan 支持 --paper <纸面.json> --late --intent-ai --model --effort --agent --model-key --effort-raw --source；gate 支持 --install）');
+        throw new Error('用法：codemap logic whoami|plan|confirm|list|show|diff|check|slots|group|split|audit|archive|gaps|adopt|gate|tag|export|import（whoami 支持 --json/--chat；plan 支持 --paper <纸面.json> --late --intent-ai --model --effort --agent --model-key --effort-raw --source；gate 支持 --install）');
       }
       case 'roadmap': {
         process.stdout.write(renderRoadmap(roadmapData(db, Number(arg('limit') ?? 3)), Number(arg('budget') ?? 700)) + '\n');

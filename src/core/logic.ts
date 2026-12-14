@@ -25,6 +25,12 @@ export interface StoryInput {
   intent?: string;
   /** 这条逻辑的 before→after，一句话 */
   claim?: string;
+  /** v16：改前行为（一句人话） */
+  before?: string;
+  /** v16：改后行为（一句人话） */
+  after?: string;
+  /** v16：行范围 `path#符号` 或 `path:L起-止`；同一文件的不同行＝不同逻辑 */
+  spans?: string[];
   touch: string[];
   notTouch?: string[];
 }
@@ -43,6 +49,10 @@ export interface Story {
   title: string;
   intent: string | null;
   claim: string | null;
+  /** v16：改前 / 改后各一句；spans 是文件+行（或符号）范围 */
+  before: string | null;
+  after: string | null;
+  spans: string[];
   touch: string[];
   notTouch: string[];
 }
@@ -343,14 +353,26 @@ export function createPlan(db: SqliteDatabase, input: PlanInput, projectId?: num
   const id = Number(r.lastInsertRowid);
 
   const insStory = db.prepare(
-    'INSERT INTO change_stories (change_id, key, title, intent, claim, touch, not_touch, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO change_stories (change_id, key, title, intent, claim, before, after, spans, touch, not_touch, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   const keys = new Set<string>();
   for (const [i, s] of stories.list.entries()) {
     const key = (s.key ?? '').trim() || String.fromCharCode(65 + i); // A/B/C…
     if (keys.has(key)) return { ok: false, reason: 'dup_story_key', hint: `故事 key「${key}」重复了；一条故事一个 key。` };
     keys.add(key);
-    insStory.run(id, key, s.title.trim(), s.intent?.trim() || null, s.claim?.trim() || null, JSON.stringify(s.touch), JSON.stringify(s.notTouch ?? []), at);
+    insStory.run(
+      id,
+      key,
+      s.title.trim(),
+      s.intent?.trim() || null,
+      s.claim?.trim() || null,
+      s.before?.trim() || null,
+      s.after?.trim() || null,
+      JSON.stringify(s.spans ?? []),
+      JSON.stringify(s.touch),
+      JSON.stringify(s.notTouch ?? []),
+      at,
+    );
   }
 
   const claims = normalizeClaims(input.claims ?? []);
@@ -415,13 +437,26 @@ function normalizeClaims(raw: ClaimInput[]): Normalized<Claim> {
 
 export function getStories(db: SqliteDatabase, changeId: number): Story[] {
   const rows = db
-    .prepare('SELECT key, title, intent, claim, touch, not_touch FROM change_stories WHERE change_id = ? ORDER BY key')
-    .all(changeId) as Array<{ key: string; title: string; intent: string | null; claim: string | null; touch: string; not_touch: string | null }>;
+    .prepare('SELECT key, title, intent, claim, before, after, spans, touch, not_touch FROM change_stories WHERE change_id = ? ORDER BY key')
+    .all(changeId) as Array<{
+    key: string;
+    title: string;
+    intent: string | null;
+    claim: string | null;
+    before: string | null;
+    after: string | null;
+    spans: string | null;
+    touch: string;
+    not_touch: string | null;
+  }>;
   return rows.map((r) => ({
     key: r.key,
     title: r.title,
     intent: r.intent,
     claim: r.claim,
+    before: r.before,
+    after: r.after,
+    spans: parseList(r.spans),
     touch: parseList(r.touch),
     notTouch: parseList(r.not_touch),
   }));
@@ -445,8 +480,21 @@ function canonicalPaper(c: {
   stories: Story[];
   claims: Claim[];
 }): string {
-  const s = c.stories.map((x) => [x.key, x.title, x.intent ?? '', x.claim ?? '', [...x.touch].sort(), [...x.notTouch].sort()]);
-  const cl = c.claims.map((x) => [x.story ?? '', x.path, x.unit ?? '', x.slot ?? '', x.text]);
+  // before/after/spans 是 v16 才有的：老故事三者全空时，规范形式保持原样，
+  // 否则所有老账的 frozen_hash 都会变（会被误判成"纸面被改过"）。
+  const hasSplit = c.stories.some((x) => x.before || x.after || x.spans.length);
+  const s = c.stories.map((x) => [
+    x.key,
+    x.title,
+    x.intent ?? '',
+    x.claim ?? '',
+    [...x.touch].sort(),
+    [...x.notTouch].sort(),
+    ...(hasSplit ? [x.before ?? '', x.after ?? '', [...x.spans].sort()] : []),
+  ]);
+  // delta 是「这条单元的逻辑原来是什么、现在是什么」的人话，用于阅读与补写；
+  // 它不是冻结断言：不进哈希，才能在事后把话补上（补写会标注）。
+  const cl = c.claims.filter((x) => (x.slot ?? '') !== 'delta').map((x) => [x.story ?? '', x.path, x.unit ?? '', x.slot ?? '', x.text]);
   return JSON.stringify({ intent: c.intent ?? '', before: c.planBefore ?? '', after: c.planAfter ?? '', stories: s, claims: cl });
 }
 

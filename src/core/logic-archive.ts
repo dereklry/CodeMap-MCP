@@ -58,8 +58,10 @@ export function archiveChange(
     return { ok: false, reason: 'blocked', hint: `回审没过：${audit.reason}。先把落空/撞不动处理掉，或承认它、改纸面重签`, audit };
   }
 
-  const files = [...new Set(ch.units.map((u) => u.path))].filter((p) => existsSync(join(root, p)));
-  if (!files.length) return { ok: false, reason: 'no_files', hint: '这条账没有任何落在磁盘上的文件', audit };
+  // 只拿代码文件去认提交：README/docs 也会被 diff 记为文件级单元，但它们不该决定"代码在哪次提交里"
+  const isCode = (p: string): boolean => /\.(ts|tsx|mts|cts|js|mjs|cjs|jsx|html|css|sql|py|go|rs|java|cs|cpp|c|h)$/i.test(p);
+  const files = [...new Set(ch.units.map((u) => u.path))].filter((p) => existsSync(join(root, p)) && isCode(p));
+  if (!files.length) return { ok: false, reason: 'no_files', hint: '这条账没有任何落在磁盘上的代码文件', audit };
 
   const prefix = repoPrefix(root);
   // 逻辑 diff 的外发件跟着同一条提交走：代码到哪，账就到哪。dry-run 只预览，不落文件
@@ -71,9 +73,16 @@ export function archiveChange(
   const led = writeLedgerJson(db, root, ch, { audit });
   if (!led.ok) return { ok: false, reason: 'ledger_json_failed', hint: `写账本 JSON 失败：${led.hint}`, audit };
 
-  // 只 add 这条账实测到的文件：绝不 git add .（父仓里可能有别人的未提交改动）
   // 注意：rel 带仓库前缀，git 就得在仓库根跑，否则会拼成 dsh-CodeMap-MCP/dsh-CodeMap-MCP/…
   const top = (git(root, ['rev-parse', '--show-toplevel']).stdout ?? '').trim() || root;
+
+  // 入账号＝「最后一次动过本单代码文件的提交」，不是归档自己那次 docs 提交。
+  // 否则归档把 commit_sha 指到自己身上，真正的代码提交会被缺口表当成"没入账"。
+  const codeRel = files.map((f) => `${prefix}${f}`);
+  const codeSha = (git(top, ['log', '-1', '--format=%H', '--', ...codeRel]).stdout ?? '').trim();
+
+  // 只 add 这条账实测到的文件：绝不 git add .（父仓里可能有别人的未提交改动）
+  // 注意：rel 带仓库前缀，git 就得在仓库根跑，否则会拼成 dsh-CodeMap-MCP/dsh-CodeMap-MCP/…
   const added = git(top, ['add', '--', ...rel]);
   if (added.status !== 0) return { ok: false, reason: 'git_add_failed', hint: (added.stderr || '').trim(), audit };
 
@@ -87,8 +96,13 @@ export function archiveChange(
     return { ok: false, reason: 'git_commit_failed', hint: (commit.stderr || commit.stdout || '').trim(), audit };
   }
   const sha = (git(top, ['rev-parse', 'HEAD']).stdout ?? '').trim();
-  db.prepare("UPDATE changes SET commit_sha = ?, status = 'applied' WHERE id = ?").run(sha, ch.id);
-  return { ok: true, sha, files: rel, message, audit };
+  // 归档提交里本来就带代码（代码与账本一起提交）→ 这条就是入账号；
+  // 只带账本 JSON（代码早已单独提交）→ 用最后一次动过这些代码的提交，别指向 docs。
+  const touched = (git(top, ['show', '--name-only', '--format=', 'HEAD']).stdout ?? '').toLowerCase();
+  const carriesCode = codeRel.some((f) => touched.split(/\r?\n/).map((x) => x.trim()).includes(f.toLowerCase()));
+  const entry = carriesCode ? sha : codeSha || sha;
+  db.prepare("UPDATE changes SET commit_sha = ?, status = 'applied' WHERE id = ?").run(entry, ch.id);
+  return { ok: true, sha: entry, files: rel, message, audit };
 }
 
 export function renderArchive(r: ArchiveResult): string {

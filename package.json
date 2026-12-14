@@ -1,6 +1,6 @@
 {
   "name": "codemap-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Element platform: E-numbered elements shared by humans (2D UI) and AI (MCP tools).",
   "type": "module",
   "engines": {

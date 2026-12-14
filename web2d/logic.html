@@ -105,6 +105,26 @@
   .fold:hover{background:#f3f6fa}
   .fold .n{font-family:var(--mono);color:var(--muted);margin-left:6px}
   .rootline{font-size:11.5px;color:var(--muted);padding:4px 14px 8px}
+  /* 故事卡内的「原来 → 现在」：不点开也能读；只列本次变化的格 */
+  .pairhost:empty{display:none}
+  .pair{margin:2px 12px 10px 30px;border-left:2px solid #e2e8f0;padding:2px 0 2px 10px}
+  .pair .pairhead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:12px;color:#334155}
+  .pair .pairhead b{font-family:var(--mono);font-weight:600}
+  .pair .pairrow{display:grid;grid-template-columns:64px minmax(0,1fr) 14px minmax(0,1fr);gap:4px 8px;align-items:baseline;padding:3px 0;border-top:1px dashed #eef1f5;font-size:12px}
+  .pair .pairrow:first-of-type{border-top:0}
+  .pair .ps{font-family:var(--mono);font-size:11.5px;color:#4b5563}
+  .pair .pbefore{color:#64748b}
+  .pair .parrow{color:#94a3b8;font-family:var(--mono)}
+  .pair .pafter{color:#0f172a;background:#fff7ed;border-radius:3px;padding:0 3px}
+  /* 故事双句（step23）：改前 / 改后各一句；范围写文件+行，用来判"分不分得开" */
+  .split2{padding:2px 14px 8px;font-size:12.5px;color:#334155;line-height:1.7}
+  .split2 .sfline b{display:inline-block;min-width:34px;color:#1d4ed8;font-weight:600;margin-right:6px}
+  .srow{display:grid;grid-template-columns:20px minmax(0,1fr);gap:4px 8px;padding:6px 12px;border-top:1px solid #f1f3f6;font-size:12.5px}
+  .srow:first-of-type{border-top:0}
+  .srow .sk{font-family:var(--mono);color:#4b5563}
+  /* 单元的逻辑变化（step22）：一句话说「原来 → 现在」，不贴代码——代码在 git 里 */
+  .delta{margin:0 0 6px 30px;padding:5px 10px;border-left:3px solid #93c5fd;background:#f8fafc;border-radius:0 5px 5px 0;font-size:12.5px;color:#334155;line-height:1.6}
+  .delta b{color:#1d4ed8;font-weight:600;margin-right:6px}
   /* 回审（step5）：声明逐条对实测。落空置顶加红，其余折叠 */
   .audit{border:1px solid var(--line);border-radius:9px;overflow:hidden}
   .audit .ah{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 12px;font-size:13px;background:#f8fafc;border-bottom:1px solid #eef1f5}
@@ -172,6 +192,7 @@ let ITEMS = [];
 let SEL = null;
 let GROUPS = null;
 let AUDIT = null;
+let SPLIT = null;
 let GAPS = null;
 let PROJECTS = [];
 let CUR_PROJECT = 0;
@@ -235,14 +256,47 @@ const codeOf = (list) => (list || []).filter((u) => isCode(u.path));
  * 点单元行 → 展开六槽位卡。有 base 就给三方对照（原来/声明/现在），
  * 没有 base（或 base 里没有这个符号）就只给现状，并写明为什么。
  */
+/**
+ * head 只认提交号。scopeStat.head 存的是「工作区」三个字，拿去 git show 取不到 after，
+ * 六格表的「现在」列就会全空——这是 C-95 之前所有账的通病，不是"没变"。
+ */
+function shaHead(ref) {
+  const s = String(ref == null ? '' : ref).trim();
+  return /^[0-9a-f]{6,40}$/i.test(s) ? s : '';
+}
+
+/** 当前选中账的 base/head：head 过 shaHead，空串表示读工作区 */
+function pairOpts() {
+  const st = (SEL && SEL.scopeStat) || {};
+  return {
+    base: shaHead(st.base) || shaHead(SEL && SEL.baseCommit),
+    head: shaHead(st.head) || shaHead(SEL && SEL.commitSha),
+  };
+}
+
+/**
+ * 这条单元的逻辑变化：一句话「原来 → 现在」。来自纸面的 slot=delta 声明。
+ * 不贴代码——代码变更在 git 里；这里只回答"逻辑上变了什么"。
+ */
+function deltaLine(file, unit) {
+  const list = (SEL && SEL.claims) || [];
+  const hit = list.find((c) => c.slot === 'delta' && c.path === file && (c.unit || null) === (unit || null));
+  if (!hit) return null;
+  const box = el('div', 'delta');
+  box.appendChild(el('b', '', '逻辑变化'));
+  box.appendChild(document.createTextNode(hit.text));
+  return box;
+}
+
 async function toggleSlots(row, file, unit, opts) {
   const next = row.nextElementSibling;
   if (next && next.classList && next.classList.contains('slotcard')) {
     next.remove();
     return;
   }
-  const base = (opts && opts.base) || (SEL && SEL.scopeStat && SEL.scopeStat.base) || (SEL && SEL.baseCommit) || '';
-  const headSha = (opts && opts.head) || (SEL && SEL.scopeStat && SEL.scopeStat.head) || (SEL && SEL.commitSha) || '';
+  const auto = pairOpts();
+  const base = (opts && opts.base) || auto.base;
+  const headSha = (opts && opts.head) || auto.head;
   // 追认单没有声明：卡片上那一列要写出原因，不能跟"没写这一格"混为一谈
   const noDecl = !!(SEL && (SEL.retro || SEL.gap));
   const q = new URLSearchParams({ path: file });
@@ -280,10 +334,9 @@ async function toggleSlots(row, file, unit, opts) {
     ),
   );
   box.appendChild(head);
-
   if (!d.before) box.appendChild(el('div', 'note', d.note || '原来：base 里没有这个文件/符号（新造物），下面「原来」列一律 —。'));
   else if (!d.after) box.appendChild(el('div', 'note', '「现在」取不到：' + (d.note || '未知原因') + '。现在列一律 —，别当成"没变"。'));
-  else if (!d.changed.length) box.appendChild(el('div', 'note', '六格全同 —— 这段代码改了写法，但逻辑断言没变（refactor）。'));
+  else if (!d.changed.length) box.appendChild(el('div', 'note', '六格未变 —— 这段代码改了写法，但逻辑断言没变（refactor）。'));
   if (noDecl) box.appendChild(el('div', 'note', '声明：这条没有纸面（追认单 / 未入账提交），事后不补，声明列一律 —。'));
 
   // 六格一律按「原来 / 声明 / 现在」摆，没变的不删——删掉就等于人看不见"这格原来是什么"
@@ -342,6 +395,84 @@ function unitRow(u) {
   return row;
 }
 
+/**
+ * 故事卡里的「原来 → 现在」。只列本次变化的格，带文件与行区间——
+ * 目的：不点开也能读到「哪段代码、原来 AAA、现在 BBB」。
+ * 新造物没有原来：明写，不拿空串冒充；取不到就写原因，不给假对照。
+ */
+async function slotPair(host, file, unit, opts) {
+  const auto = pairOpts();
+  const base = (opts && opts.base) || auto.base;
+  const head = (opts && opts.head) || auto.head;
+  const q = new URLSearchParams({ path: file });
+  if (unit) q.set('unit', unit);
+  if (base) q.set('base', base);
+  if (head) q.set('head', head);
+  host.textContent = '读 原来/现在…';
+  let r;
+  try {
+    r = await fetch('/api/logic/slots?' + q).then((x) => x.json());
+  } catch (e) {
+    host.textContent = '取不到 原来/现在（服务没起来？）';
+    return;
+  }
+  host.innerHTML = '';
+  if (!r.ok) {
+    host.appendChild(el('div', 'note', r.hint || '取不到这个单元的槽位'));
+    return;
+  }
+  const d = r.data;
+  const box = el('div', 'pair');
+  const head1 = el('div', 'pairhead');
+  head1.appendChild(el('b', '', file + (unit ? '#' + unit : '')));
+  const pos = d.after
+    ? 'L' + d.after.start + '-' + d.after.end
+    : d.before
+      ? 'L' + d.before.start + '-' + d.before.end + '（原来）'
+      : '';
+  if (pos) head1.appendChild(el('span', 'note', pos));
+  if (d.level) {
+    const lv = LEVEL[d.level] || [d.level, ''];
+    head1.appendChild(badge(lv[0] + ' · ' + d.level, lv[1] || ''));
+  }
+  box.appendChild(head1);
+
+  // 先给「逻辑原来 → 现在」这一句，再给六格细节
+  const dl = deltaLine(file, unit);
+  if (dl) box.appendChild(dl);
+
+  if (!d.before && !d.after) {
+    box.appendChild(el('div', 'note', d.note || '原来和现在都取不到'));
+  } else if (!d.before) {
+    box.appendChild(el('div', 'note', '新造物（base 里没有）：没有「原来」，下面只看「现在」。'));
+    const afterMap = new Map((d.after.slots || []).map((s) => [s.slot, s]));
+    for (const k of ['purpose', 'output']) {
+      const s = afterMap.get(k);
+      if (!s || !s.text) continue;
+      const row = el('div', 'pairrow');
+      row.appendChild(el('span', 'ps', k));
+      row.appendChild(el('span', 'pbefore', '（新造物）'));
+      row.appendChild(el('span', 'parrow', '→'));
+      row.appendChild(el('span', 'pafter', s.text));
+      box.appendChild(row);
+    }
+  } else if (!d.after) {
+    box.appendChild(el('div', 'note', '「现在」取不到：' + (d.note || '未知原因') + '。不给假对照。'));
+  } else if (!d.changed.length) {
+    box.appendChild(el('div', 'note', dl ? '六格未变（refactor）；逻辑变化见上面那句。' : '六格未变（refactor）：逻辑断言没变，改的是写法。'));
+  } else {
+    for (const c of d.changed) {
+      const row = el('div', 'pairrow');
+      row.appendChild(el('span', 'ps', c.slot));
+      row.appendChild(el('span', 'pbefore', c.before || '—'));
+      row.appendChild(el('span', 'parrow', '→'));
+      row.appendChild(el('span', 'pafter', c.after || '—'));
+      box.appendChild(row);
+    }
+  }
+  host.appendChild(box);
+}
+
 /** 折叠组：默认收起。34 个新造物不该占 34 行。 */
 function foldGroup(role, list) {
   const box = el('div');
@@ -350,10 +481,25 @@ function foldGroup(role, list) {
   btn.appendChild(mark);
   const body = el('div');
   body.style.display = 'none';
-  for (const u of list) body.appendChild(unitRow(u));
+  // 展开才渲染，且只渲染一次：折叠组可能几十个单元，不能一进页面就发几十个请求
+  const withPair = role !== 'new' && role !== 'file';
+  let filled = false;
+  const fill = () => {
+    if (filled) return;
+    filled = true;
+    const po = pairOpts();
+    for (const u of list) {
+      body.appendChild(unitRow(u));
+      if (!withPair) continue;
+      const hole = el('div', 'pairhost');
+      body.appendChild(hole);
+      slotPair(hole, u.path, u.unit, po);
+    }
+  };
   btn.addEventListener('click', (ev) => {
     ev.stopPropagation();
     const open = body.style.display !== 'none';
+    if (!open) fill();
     body.style.display = open ? 'none' : '';
     mark.textContent = open ? '▸' : '▾';
   });
@@ -376,25 +522,83 @@ function storyCard(b, unassigned) {
   if (!unassigned && b.key && b.key !== '·') head.appendChild(el('span', 'sk', '故事 ' + b.key));
   head.appendChild(el('span', 'st', b.title));
   const bits = [b.units.length + ' 单元'];
+  if (b.byClaim) bits.push('按断言 ' + b.byClaim);
   const lb = levelBits(b);
   if (lb) bits.push(lb);
   if (b.oos) bits.push('声明外 ' + b.oos);
   head.appendChild(el('span', 'note', bits.join(' · ')));
   card.appendChild(head);
-  card.appendChild(
-    el('div', 'claim' + (b.claim ? '' : ' note'), b.claim || '（这条故事没写 before→after：只说动了什么，没说改成什么）'),
-  );
+  // v16：先摆「改前 / 改后」两句与范围——这条故事是什么，不点开就能读；
+  // 范围（path#符号 / path:L起-止）是拆解自检的依据：同一文件不同行＝不同逻辑。
+  if (b.before || b.after || (b.spans && b.spans.length)) {
+    const sf = el('div', 'split2');
+    const l1 = el('div', 'sfline');
+    l1.appendChild(el('b', '', '改前'));
+    l1.appendChild(document.createTextNode(b.before || '（没写改前）'));
+    const l2 = el('div', 'sfline');
+    l2.appendChild(el('b', '', '改后'));
+    l2.appendChild(document.createTextNode(b.after || '（没写改后）'));
+    sf.appendChild(l1);
+    sf.appendChild(l2);
+    if (b.spans && b.spans.length) sf.appendChild(el('div', 'note', '范围：' + b.spans.join(' · ')));
+    card.appendChild(sf);
+    if (b.claim) card.appendChild(el('div', 'claim note', b.claim));
+  } else {
+    card.appendChild(
+      el('div', 'claim' + (b.claim ? '' : ' note'), b.claim || '（这条故事没写 before→after：只说动了什么，没说改成什么）'),
+    );
+  }
 
   const roots = b.units.filter((u) => u.role === 'root');
-  if (b.units.length && !roots.length) {
+  const calls = b.units.filter(isCallOnly);
+  if (b.units.length && !roots.length && !calls.length) {
     card.appendChild(el('div', 'rootline', '没有改语义的单元：这条故事只动了写法或范围。'));
   }
-  for (const u of roots) card.appendChild(unitRow(u));
+  // 必读单元：行 + 「原来→现在」对照。对照块先占位再异步填，顺序才不会乱。
+  const po = pairOpts();
+  for (const u of roots) {
+    card.appendChild(unitRow(u));
+    const hole = el('div', 'pairhost');
+    card.appendChild(hole);
+    slotPair(hole, u.path, u.unit, po);
+  }
+  // 只改调用：不进必读，也不混进「跟着改」——它确实改了「谁调谁」，得能看见
+  if (calls.length) card.appendChild(callGroup(calls, po));
   for (const role of ['new', 'echo', 'passive', 'file', 'unknown']) {
-    const list = b.units.filter((u) => u.role === role);
+    const list = b.units.filter((u) => u.role === role && !(role === 'echo' && isCallOnly(u)));
     if (list.length) card.appendChild(foldGroup(role, list));
   }
   return card;
+}
+
+/** 只动了 depends：拿不到别的格，说明语义没变、调用关系变了。 */
+function isCallOnly(u) {
+  return u.role === 'echo' && Array.isArray(u.changedSlots) && u.changedSlots.length === 1 && u.changedSlots[0] === 'depends';
+}
+
+/** 「只改调用」折叠组：折叠标题 + 单元行 + 原来→现在。和必读一样能读到前后文，只是默认收起。 */
+function callGroup(list, po) {
+  const box = el('div');
+  const btn = el('div', 'fold', '只改调用 ' + list.length);
+  const mark = el('span', 'n', '▸');
+  btn.appendChild(mark);
+  const body = el('div');
+  body.style.display = 'none';
+  for (const u of list) {
+    body.appendChild(unitRow(u));
+    const hole = el('div', 'pairhost');
+    body.appendChild(hole);
+    slotPair(hole, u.path, u.unit, po);
+  }
+  btn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const open = body.style.display !== 'none';
+    body.style.display = open ? 'none' : '';
+    mark.textContent = open ? '▸' : '▾';
+  });
+  box.appendChild(btn);
+  box.appendChild(body);
+  return box;
 }
 
 /** 总账：一屏之内说完"这次改了多少、必读几个、越界几个"。 */
@@ -410,10 +614,12 @@ function ledgerLine(it) {
   const all = g ? [...g.stories.flatMap((b) => b.units), ...g.unassigned] : [];
   if (g) {
     const c = (r) => all.filter((u) => u.role === r).length;
+    const callsN = all.filter(isCallOnly).length;
     for (const r of ['root', 'echo', 'new', 'passive', 'file', 'unknown']) {
-      const n = c(r);
+      const n = r === 'echo' ? c(r) - callsN : c(r);
       if (n) line.appendChild(badge((ROLE[r] || [r])[0] + ' ' + n, r === 'root' ? 'bad' : (ROLE[r] || [])[1] || ''));
     }
+    if (callsN) line.appendChild(badge('只改调用 ' + callsN, ''));
     if (g.unassigned.length) line.appendChild(badge('未归属 ' + g.unassigned.length, 'bad'));
   } else {
     line.appendChild(badge('归组中…', ''));
@@ -698,6 +904,39 @@ function unclaimedRow(u) {
   return r;
 }
 
+/** 拆解自检：故事之间靠行范围分开；重叠＝分不开，应合并。 */
+function splitBlock(s) {
+  const box = el('div', 'audit');
+  const head = el('div', 'ah' + (s.ok ? (s.totals.warns || s.totals.errors ? '' : ' ok') : ' bad'));
+  const verdict =
+    s.mode === 'whole' ? '整单双句 · 未拆' : s.ok ? (s.totals.warns ? '通过（有提醒）' : '通过') : '不通过';
+  head.appendChild(el('b', '', '拆解自检 ' + verdict));
+  head.appendChild(badge(s.totals.errors + ' 错', s.totals.errors ? 'bad' : ''));
+  head.appendChild(badge(s.totals.warns + ' 提醒', 'none'));
+  if (s.totals.infos) head.appendChild(badge(s.totals.infos + ' 说明', 'none'));
+  box.appendChild(head);
+  if (s.mode === 'whole') {
+    box.appendChild(
+      el('div', 'note', '这张纸面没拆故事：以整单「改前 → 改后」为准。拆得清才拆；拆不清不用硬拆，整单双句 + git 里的少量改动能核。'),
+    );
+  }
+  for (const it of s.stories) {
+    const row = el('div', 'srow');
+    row.appendChild(el('span', 'sk', it.key));
+    const txt = el('div');
+    txt.appendChild(el('div', '', '改前：' + (it.before || '（没写）')));
+    txt.appendChild(el('div', '', '改后：' + (it.after || '（没写）')));
+    if (it.spans && it.spans.length) txt.appendChild(el('div', 'note', '范围：' + it.spans.join(' · ')));
+    row.appendChild(txt);
+    box.appendChild(row);
+  }
+  for (const i of s.issues) {
+    const mark = i.severity === 'error' ? '✖ ' : i.severity === 'warn' ? '⚠ ' : 'ℹ ';
+    box.appendChild(el('div', 'note', mark + (i.stories.length ? i.stories.join('/') + '：' : '') + i.msg));
+  }
+  return box;
+}
+
 function auditBlock(a) {
   const box = el('div', 'audit');
   box.appendChild(auditHead(a));
@@ -865,6 +1104,12 @@ function renderDetail() {
       );
     }
     if (AUDIT && !it.retro) {
+      if (SPLIT) {
+        host.appendChild(section('拆解自检：故事之间分得开吗', splitBlock(SPLIT)));
+        host.appendChild(
+          el('div', 'note', '规则：同一文件的不同行＝不同逻辑；行区间重叠＝分不开，应当合并成一条故事。这一关只看纸面，写代码之前就该过。'),
+        );
+      }
       host.appendChild(section('回审（声明 → 实测）：每条断言对得上吗', auditBlock(AUDIT)));
       host.appendChild(
         el('div', 'note', '只机械对照：声明写的那一格里，实测有没有变；新造物只核「那格有没有内容」，措辞对不对要人读。故事里那句散文不参与判定——用字符串猜语义是假精度。'),
@@ -900,7 +1145,7 @@ function renderDetail() {
 
 async function select(id) {
   const keep = new URLSearchParams(location.search).get('open');
-  const [rc, rg, ra] = await Promise.all([
+  const [rc, rg, ra, rs] = await Promise.all([
     fetch('/api/logic/change?id=' + id).then((x) => x.json()),
     fetch('/api/logic/groups?change=' + id)
       .then((x) => x.json())
@@ -908,11 +1153,15 @@ async function select(id) {
     fetch('/api/logic/audit?change=' + id)
       .then((x) => x.json())
       .catch(() => ({ ok: false })),
+    fetch('/api/logic/split?change=' + id)
+      .then((x) => x.json())
+      .catch(() => ({ ok: false })),
   ]);
   if (!rc.ok) return;
   SEL = rc.data;
   GROUPS = rg.ok ? rg.data : null;
   AUDIT = ra.ok ? ra.data : null;
+  SPLIT = rs.ok ? rs.data : null;
   // 同 selectGap：看最新那条不留锚；看历史才写 ?c=
   history.replaceState(null, '', isNewest(SEL) ? logicUrl() : logicUrl({ c: id, open: keep || '' }));
   renderList();

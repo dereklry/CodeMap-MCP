@@ -38,6 +38,10 @@ export interface GroupUnit {
   why: string;
   /** 这条单元有没有对应的单元级声明 */
   claimed: Claim[];
+  /** 这条单元的逻辑「原来 → 现在」，一句话（人写，读用；不是六格断言） */
+  delta: string | null;
+  /** 归到这条故事靠什么：断言点到（claim）还是声明范围（touch） */
+  by: 'claim' | 'touch';
 }
 
 export interface StoryBucket {
@@ -51,6 +55,8 @@ export interface StoryBucket {
   counts: Record<UnitRole, number>;
   levels: Record<SemanticLevel, number>;
   oos: number;
+  /** 有几条单元是断言（path#符号）直接认领的——页面写「按断言 N」 */
+  byClaim: number;
 }
 
 export interface GroupReport {
@@ -191,10 +197,21 @@ export function groupChange(db: SqliteDatabase, root: string, ch: ChangeRow): Gr
       counts: { ...ZERO_ROLE },
       levels: { ...ZERO_LEVEL },
       oos: 0,
+      byClaim: 0,
     });
   }
 
   const unassigned: GroupUnit[] = [];
+  /**
+   * 归属第一优先看断言：断言不是"范围"，是"我保证这一格会变"，它比 touch 的文件级声明更具体。
+   * 同一条 story 没写（story 为空）的断言不参与认领，仍按 touch 走。
+   */
+  const claimOwner = new Map<string, string>();
+  for (const c of ch.claims) {
+    if (!c.story || !c.unit) continue;
+    const k = `${c.path}#${c.unit}`;
+    if (!claimOwner.has(k)) claimOwner.set(k, c.story);
+  }
   /** 非代码文件走这条路：不下发给 classifyUnit（它只会拿整份文件算出"无早退"的假六格） */
   const others: Array<{ path: string; linesAdded: number; linesRemoved: number }> = [];
   // 同一条故事内，按文件缓存"base 里有没有这个文件"
@@ -215,6 +232,7 @@ export function groupChange(db: SqliteDatabase, root: string, ch: ChangeRow): Gr
     }
     const { level, role, why, changedSlots } = classifyUnit(db, root, u, base, cache, isNewFile, afterRef);
     const claimed = ch.claims.filter((c) => c.path === u.path && (c.unit ?? null) === (u.unit ?? null));
+    const delta = claimed.find((c) => c.slot === 'delta')?.text ?? null;
     const gu: GroupUnit = {
       path: u.path,
       unit: u.unit,
@@ -230,22 +248,30 @@ export function groupChange(db: SqliteDatabase, root: string, ch: ChangeRow): Gr
       changedSlots: changedSlots ?? [],
       why,
       claimed,
+      delta,
+      by: 'touch',
     };
 
-    // 归属：多条故事都命中时取"最具体"的那条（文件#符号 > 文件 > 模块）
-    let best: { key: string; score: number } | null = null;
+    // 归属两级：断言认领 > 声明范围的具体度（文件#符号 1000+ > 文件 500+ > 模块 10+）
+    const owned = u.unit ? claimOwner.get(`${u.path}#${u.unit}`) : undefined;
+    let best: { key: string; score: number; by: 'claim' | 'touch' } | null = null;
+    if (owned && buckets.has(owned)) best = { key: owned, score: 2000, by: 'claim' };
     for (const s of stories) {
       for (const t of s.touch) {
         const sc = matchScore(t, u.path, u.unit, modules);
-        if (sc !== null && (!best || sc > best.score)) best = { key: s.key, score: sc };
+        // 断言已认领时只在同一条故事内继续算分，不让 touch 抢到别处
+        if (sc === null) continue;
+        if (!best || (best.by === 'touch' && sc > best.score)) best = { key: s.key, score: sc, by: 'touch' };
       }
     }
     if (best && buckets.has(best.key)) {
       const b = buckets.get(best.key)!;
+      gu.by = best.by;
       b.units.push(gu);
       b.counts[role] += 1;
       if (level) b.levels[level] += 1;
       if (u.outOfScope) b.oos += 1;
+      if (best.by === 'claim') b.byClaim += 1;
     } else {
       unassigned.push(gu);
     }
@@ -348,9 +374,14 @@ export function renderGroups(r: GroupReport): string {
     L.push(`■ ${head}`);
     if (b.claim) L.push(`  ${b.claim}`);
     const lv = (Object.entries(b.levels) as Array<[SemanticLevel, number]>).filter(([, n]) => n > 0).map(([k, n]) => `${LEVEL_ZH[k]} ${n}`);
-    L.push(`  ${b.units.length} 单元${lv.length ? ' ｜ ' + lv.join(' · ') : ''}${b.oos ? ` ｜ 声明外 ${b.oos}` : ''}`);
+    L.push(`  ${b.units.length} 单元${b.byClaim ? `（按断言 ${b.byClaim}）` : ''}${lv.length ? ' ｜ ' + lv.join(' · ') : ''}${b.oos ? ` ｜ 声明外 ${b.oos}` : ''}`);
     if (b.units.length && !roots.length) L.push('  ● 没有改语义的单元（这条故事只动了写法或范围）');
-    for (const u of roots.slice(0, 8)) L.push(`  ● ${line(u, '')}`);
+    const calls = b.units.filter((u) => u.role === 'echo' && u.changedSlots.length === 1 && u.changedSlots[0] === 'depends');
+    if (calls.length) L.push(`  ○ 只改调用 ${calls.length}：${brief(calls)}`);
+    for (const u of roots.slice(0, 8)) {
+      L.push(`  ● ${line(u, '')}`);
+      if (u.delta) L.push(`      ↳ ${u.delta}`);
+    }
     if (roots.length > 8) L.push(`  ● …另 ${roots.length - 8} 个必读`);
     for (const role of ['new', 'echo', 'passive', 'file', 'unknown'] as UnitRole[]) {
       const list = b.units.filter((u) => u.role === role);

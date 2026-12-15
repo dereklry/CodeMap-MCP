@@ -74,6 +74,7 @@ export function auditChange(db: SqliteDatabase, root: string, ch: ChangeRow): Au
     if (u.role === 'new') {
       // 新造物没有"原来"，比不了前后。但**能核一件事**：声明说它有个 guard，
       // 那这一格现在到底有没有字。只核存在、不核措辞（措辞对不对是人的事）。
+      if (claim.slot === 'delta') return pack('kept', '新造物（base 里没有）：这条单元是新加的');
       if (!claim.slot) return pack('unknown', '新造物（base 里没有"原来"）：整单元声明，机器无从对照');
       const now = slotsFor(db, root, { path: claim.path, unit: claim.unit });
       if ('error' in now) return pack('unknown', `新造物：取不到现在的槽位（${now.error}）`);
@@ -83,6 +84,13 @@ export function auditChange(db: SqliteDatabase, root: string, ch: ChangeRow): Au
     }
     if (u.role === 'file' || u.role === 'unknown') {
       return pack('unknown', u.why);
+    }
+    // delta＝「这条单元的逻辑原来是什么、现在是什么」的人话，不是某一格断言：
+    // 只核"这条单元确实变了"，措辞对不对由人读。
+    if (claim.slot === 'delta') {
+      return u.changedSlots.length || u.level
+        ? pack('kept', `实测这条单元确实变了（${u.changedSlots.join(', ') || u.level}）`)
+        : pack('missed', '声明这条单元逻辑有变，实测六格全同、也没取到变化');
     }
     if (claim.slot) {
       return u.changedSlots.includes(claim.slot as SlotName)

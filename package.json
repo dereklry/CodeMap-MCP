@@ -1,6 +1,8 @@
 {
   "name": "codemap-mcp",
   "version": "0.2.0",
+  "privateBase": "0217277",
+  "privateBaseAt": "2026-12-15",
   "description": "Element platform: E-numbered elements shared by humans (2D UI) and AI (MCP tools).",
   "type": "module",
   "engines": {
